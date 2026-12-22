@@ -1,0 +1,10 @@
+{ "name": "velocity-reports",
+	"main": "worker.js",
+	"compatibility_date": "2026-12-22",
+	"workers_dev": true,
+	"preview_urls": false,
+	"vars": { "REPO": "narendersinghh/velocity" },
+	"d1_databases": [{ "binding": "DB", "database_name": "velocity-reports", "database_id": "fa61f3df-a1c8-44d8-bd8e-256bca927856" }],
+	"ratelimits": [{ "name": "LIMIT", "namespace_id": "7301", "simple": { "limit": 20, "period": 60 } }],
+	// Invocation logs would keep the IP address of every sender, so they stay off.
+	"observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false }, "traces": { "enabled": true, "head_sampling_rate": 0.1 } } }

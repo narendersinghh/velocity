@@ -5,7 +5,7 @@
  * Version: 0.1.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
- * Author: Digital Nil
+ * Author: Velocity Team
  * Author URI: https://www.digitalnil.com
  * License: GPL-2.0-or-later
  * Update URI: https://github.com/narendersinghh/velocity
@@ -26,7 +26,7 @@ require VELOCITY_DIR.'inc/cache.php';
 /** All settings live in one autoloaded option, so the plugin adds no database query to a page view. */
 function velocity_settings($reload=false){
 	static $s=null;
-	if($s===null||$reload)$s=array_merge(['on'=>[],'preset'=>'','ttl'=>10,'skip_urls'=>'','skip_files'=>'','secret'=>'','autofix'=>1,'ver'=>''],(array)get_option('velocity',[]));
+	if($s===null||$reload)$s=array_merge(['on'=>[],'preset'=>'','ttl'=>10,'skip_urls'=>'','skip_files'=>'','secret'=>'','autofix'=>1,'share'=>'','ver'=>''],(array)get_option('velocity',[]));
 	return $s;}
 
 /** Signed, short-lived token that lets the analyzer load pages as a logged-out visitor. */

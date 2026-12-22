@@ -58,6 +58,9 @@
 .vl-note li{margin:0;color:var(--soft)}
 .vl-note pre{overflow:auto;padding:12px;background:#fff}
 .vl-rules{margin:6px 0 12px}
+.vl-ask{margin-top:16px;padding:14px 20px;border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:8px;background:#fff}
+.vl-ask p{margin:0 0 10px;max-width:80ch}
+.vl-ask p:last-child{margin:0}
 .vl-update{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between;margin-top:16px;padding:12px 20px;border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:8px;background:#fff}
 .vl-update a.vl-btn{display:inline-flex;align-items:center;text-decoration:none}
 .vl-update p{margin:0;color:var(--ink);font-weight:600}

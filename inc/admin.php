@@ -18,7 +18,7 @@ add_action('admin_menu',function(){
 		wp_enqueue_script('velocity',plugins_url('assets/admin.min.js',VELOCITY_FILE),[],VELOCITY_VER,true);
 		$plans=[];
 		foreach(velocity_plans() as $k=>$p)$plans[$k]=$p[2];
-		wp_add_inline_script('velocity','window.VELOCITY='.wp_json_encode(['api'=>rest_url('velocity/v1/'),'nonce'=>wp_create_nonce('wp_rest'),'on'=>(object)array_filter((array)velocity_settings()['on']),'plan'=>velocity_settings()['preset'],'plans'=>$plans,'blocked'=>(object)velocity_blocked(),'nginx'=>velocity_nginx(),'probe'=>plugins_url('assets/delay.min.js',VELOCITY_FILE),'result'=>get_option('velocity_report')?:null,'health'=>get_option('velocity_health')?:null,'problems'=>velocity_problems(),'autofix'=>(bool)velocity_settings()['autofix'],'github'=>velocity_github_public()],JSON_HEX_TAG|JSON_HEX_AMP).';','before');});});
+		wp_add_inline_script('velocity','window.VELOCITY='.wp_json_encode(['api'=>rest_url('velocity/v1/'),'nonce'=>wp_create_nonce('wp_rest'),'on'=>(object)array_filter((array)velocity_settings()['on']),'plan'=>velocity_settings()['preset'],'plans'=>$plans,'blocked'=>(object)velocity_blocked(),'nginx'=>velocity_nginx(),'probe'=>plugins_url('assets/delay.min.js',VELOCITY_FILE),'result'=>get_option('velocity_report')?:null,'health'=>get_option('velocity_health')?:null,'problems'=>velocity_problems(),'autofix'=>(bool)velocity_settings()['autofix'],'github'=>velocity_github_public(),'share'=>velocity_share_on(),'shareFixed'=>defined('VELOCITY_REPORTS')],JSON_HEX_TAG|JSON_HEX_AMP).';','before');});});
 
 add_filter('plugin_action_links_'.plugin_basename(VELOCITY_FILE),function($l){array_unshift($l,'<a href="'.esc_url(admin_url('admin.php?page=velocity')).'">'.esc_html__('Dashboard','velocity').'</a>');return $l;});
 
@@ -28,6 +28,28 @@ add_action('admin_post_velocity_purge',function(){
 	if(!empty($_GET['url']))velocity_purge(esc_url_raw(wp_unslash($_GET['url'])));else velocity_purge();
 	wp_safe_redirect(wp_get_referer()?:admin_url());
 	exit;});
+
+/** Asked once. Nothing is sent before the answer. */
+function velocity_ask($class){
+	if(velocity_settings()['share']!==''||defined('VELOCITY_REPORTS')||!current_user_can('manage_options'))return;
+	$u=function($v){return esc_url(wp_nonce_url(admin_url('admin-post.php?action=velocity_share&yes='.$v),'velocity_share'));};
+	echo '<div class="',esc_attr($class),'"><p><b>',esc_html__('Help fix bugs in Velocity?','velocity'),'</b> ',esc_html__('Velocity can send anonymous problem reports to its developers: the error text, the feature behind it and the versions of WordPress, PHP, theme and plugins. The site address and visitor data are never included. Reports can appear in a public list of issues.','velocity'),'</p><p><a class="button button-primary" href="',$u(1),'">',esc_html__('Yes, send reports','velocity'),'</a> <a class="button" href="',$u(0),'">',esc_html__('No','velocity'),'</a></p></div>';}
+
+add_action('load-plugins.php',function(){add_action('admin_notices',function(){velocity_ask('notice notice-info');});});
+
+add_action('admin_post_velocity_share',function(){
+	if(!current_user_can('manage_options'))wp_die(esc_html__('You are not allowed to do this.','velocity'),403);
+	check_admin_referer('velocity_share');
+	velocity_share_set(!empty($_GET['yes']));
+	wp_safe_redirect(wp_get_referer()?:admin_url('admin.php?page=velocity'));
+	exit;});
+
+function velocity_share_set($yes){
+	$s=velocity_settings(true);
+	$s['share']=(int)$yes;
+	update_option('velocity',$s,true);
+	velocity_settings(true);
+	if($yes)velocity_report_queue();}
 
 function velocity_rest(){
 	$can=function(){return current_user_can('manage_options');};
@@ -46,6 +68,7 @@ function velocity_rest_save($q){
 	if(is_string($q['plan']))$s['preset']=isset(velocity_plans()[$q['plan']])?$q['plan']:'';
 	foreach(['skip_urls','skip_files'] as $k)if(is_string($q[$k]))$s[$k]=sanitize_textarea_field($q[$k]);
 	if($q['autofix']!==null)$s['autofix']=(int)(bool)$q['autofix'];
+	if($q['share']!==null&&!defined('VELOCITY_REPORTS'))$s['share']=(int)(bool)$q['share'];
 	if($q['ttl']!==null)$s['ttl']=min(720,max(1,(int)$q['ttl']));
 	update_option('velocity',$s,true);
 	velocity_settings(true);
@@ -54,7 +77,9 @@ function velocity_rest_save($q){
 		foreach($err as $k=>$x)unset($s['on'][$k]);
 		update_option('velocity',$s,true);
 		velocity_apply(velocity_settings(true));}
-	velocity_purge();
+	if($q['share'])velocity_report_queue();
+	// These two change nothing on the pages.
+	if($q['share']===null&&$q['autofix']===null)velocity_purge();
 	return ['on'=>(object)$s['on'],'plan'=>$s['preset'],'messages'=>(object)($err+$msg)];}
 
 /** Problem list for the dashboard, newest first, without anything secret. */
@@ -170,12 +195,15 @@ function velocity_page(){
 	$s=velocity_settings();
 	$b=velocity_blocked();
 	require_once VELOCITY_DIR.'inc/update.php';
+	// Tries again what could not be sent earlier.
+	velocity_report_queue();
 	?>
 <div class="wrap vl" id="velocity"><h1 class="screen-reader-text">Velocity</h1><hr class="wp-header-end">
 <header class="vl-head"><div><strong class="vl-logo">Velocity</strong><p id="vl-state"></p></div>
 <div class="vl-act"><button type="button" class="vl-btn vl-ghost" id="vl-purge"><?php esc_html_e('Clear cache','velocity');?></button><button type="button" class="vl-btn vl-ghost" id="vl-check"><?php esc_html_e('Check my site','velocity');?></button><button type="button" class="vl-btn vl-main" id="vl-scan"><?php esc_html_e('Analyze my site','velocity');?></button></div></header>
 <div class="vl-prog" id="vl-prog" hidden><div class="vl-bar"><i></i></div><p role="status" aria-live="polite"></p></div>
 <?php if($u=velocity_waiting()):?><div class="vl-update"><p><?php echo esc_html(sprintf(/* translators: 1: new version, 2: installed version */__('Velocity %1$s is available. You have %2$s.','velocity'),$u[0],VELOCITY_VER));?></p><a class="vl-btn vl-main" href="<?php echo esc_url($u[1]);?>"><?php esc_html_e('Update now','velocity');?></a></div><?php endif;?>
+<?php velocity_ask('vl-ask');?>
 <div id="vl-warn"></div>
 <section class="vl-health" id="vl-health" aria-label="<?php esc_attr_e('Health check','velocity');?>" hidden></section>
 <dl class="vl-top" id="vl-top" hidden></dl>
@@ -184,7 +212,7 @@ function velocity_page(){
 <div class="vl-plans" role="group" aria-label="<?php esc_attr_e('Plans','velocity');?>"><?php foreach(velocity_plans() as $k=>$p):?><button type="button" class="vl-plan" data-plan="<?php echo esc_attr($k);?>" aria-pressed="false"><span class="vl-tag" hidden><?php esc_html_e('Suggested for your site','velocity');?></span><b><?php echo esc_html($p[0]);?></b><span><?php echo esc_html($p[1]);?></span><em><?php echo esc_html(sprintf(/* translators: %d: number of features */__('%d features','velocity'),count($p[2])));?></em></button><?php endforeach;?></div>
 <?php foreach(velocity_features() as $g):?><section class="vl-group"><h2><?php echo esc_html($g[0]);?></h2><ul><?php foreach($g[1] as $k=>$f):?><li class="vl-row" data-f="<?php echo esc_attr($k);?>"><div class="vl-line"><div><label for="vl-<?php echo esc_attr($k);?>"><?php echo esc_html($f[0]);?></label><p id="vl-d-<?php echo esc_attr($k);?>"><?php echo esc_html($f[1]);?></p></div><input type="checkbox" role="switch" id="vl-<?php echo esc_attr($k);?>" aria-describedby="vl-d-<?php echo esc_attr($k);?>"<?php checked(!empty($s['on'][$k]));disabled(isset($b[$k])&&empty($s['on'][$k]));?>></div><div class="vl-note"<?php echo isset($b[$k])?'':' hidden';?>><?php if(isset($b[$k]))echo '<p>'.esc_html($b[$k]).'</p>';?></div></li><?php endforeach;?></ul></section><?php endforeach;?>
 <section class="vl-group"><h2><?php esc_html_e('Problems','velocity');?></h2><p class="vl-sub"><?php esc_html_e('Errors from real visits, crashes and health checks are listed here once each. The oldest are dropped after 40.','velocity');?></p><ul id="vl-problems"></ul><button type="button" class="vl-link" id="vl-clear" hidden><?php esc_html_e('Clear the list','velocity');?></button></section>
-<details class="vl-more"><summary><?php esc_html_e('Automatic fixes and GitHub reports','velocity');?></summary><form id="vl-git"><label class="vl-check"><input type="checkbox" name="autofix"> <span><?php esc_html_e('Turn a feature off when a check proves it causes a problem','velocity');?></span></label><label><?php esc_html_e('GitHub repository','velocity');?><small><?php esc_html_e('New problems become issues there. Leave empty to keep them on this site only.','velocity');?></small><input type="text" name="repo" placeholder="owner/name" autocomplete="off" spellcheck="false"></label><label><?php esc_html_e('GitHub token','velocity');?><small><?php esc_html_e('A fine-grained token for this one repository with the permission "Issues: read and write" and nothing else.','velocity');?></small><input type="password" name="token" autocomplete="new-password"></label><label class="vl-check"><input type="checkbox" name="all"> <span><?php esc_html_e('Also report problems that Velocity did not cause','velocity');?></span></label><p class="vl-sub"><?php esc_html_e('Each issue contains the error text and the versions of WordPress, PHP, theme and plugins. The site address and page are added only if the repository is private. No visitor data.','velocity');?></p><button class="vl-btn vl-main"><?php esc_html_e('Save and test','velocity');?></button></form></details>
+<details class="vl-more"><summary><?php esc_html_e('Automatic fixes and problem reports','velocity');?></summary><form id="vl-git"><label class="vl-check"><input type="checkbox" name="autofix"> <span><?php esc_html_e('Turn a feature off when a check proves it causes a problem','velocity');?></span></label><label class="vl-check"><input type="checkbox" name="share"> <span><?php esc_html_e('Send anonymous problem reports to the developers of Velocity','velocity');?></span></label><label><?php esc_html_e('GitHub repository','velocity');?><small><?php esc_html_e('Only if you want issues in a repository of your own. Leave empty otherwise.','velocity');?></small><input type="text" name="repo" placeholder="owner/name" autocomplete="off" spellcheck="false"></label><label><?php esc_html_e('GitHub token','velocity');?><small><?php esc_html_e('A fine-grained token for this one repository with the permission "Issues: read and write" and nothing else.','velocity');?></small><input type="password" name="token" autocomplete="new-password"></label><label class="vl-check"><input type="checkbox" name="all"> <span><?php esc_html_e('Also report problems that Velocity did not cause','velocity');?></span></label><p class="vl-sub"><?php esc_html_e('Each issue contains the error text and the versions of WordPress, PHP, theme and plugins. The site address and page are added only if the repository is private. No visitor data.','velocity');?></p><button class="vl-btn vl-main"><?php esc_html_e('Save and test','velocity');?></button></form></details>
 <details class="vl-more"><summary><?php esc_html_e('Exclusions and cache lifetime','velocity');?></summary><form id="vl-form"><label><?php esc_html_e('Never cache these pages','velocity');?><small><?php esc_html_e('One per line. Use * for anything, for example /members/*','velocity');?></small><textarea name="skip_urls" rows="4"><?php echo esc_textarea($s['skip_urls']);?></textarea></label><label><?php esc_html_e('Never touch these files or scripts','velocity');?><small><?php esc_html_e('One per line. Part of the file name or code is enough, for example slider.js','velocity');?></small><textarea name="skip_files" rows="4"><?php echo esc_textarea($s['skip_files']);?></textarea></label><label><?php esc_html_e('Rebuild cached pages after (hours)','velocity');?><small><?php esc_html_e('10 is a good default. Longer than 12 can break forms on some sites.','velocity');?></small><input type="number" name="ttl" min="1" max="720" value="<?php echo (int)$s['ttl'];?>"></label><button class="vl-btn vl-main"><?php esc_html_e('Save','velocity');?></button></form></details>
 <div class="vl-toast" id="vl-toast" role="status" aria-live="polite"></div></div>
 <?php }

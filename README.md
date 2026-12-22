@@ -27,11 +27,19 @@ It runs in the administrator's browser. It opens the home page and one other pag
 
 ## Health check and automatic fixes
 
-After you turn a feature or plan on, Velocity opens your pages with and without it at desktop and phone size and compares script errors, layout, layout shift, clickable links, menus and blocked time. **Check my site** starts it by hand. A difference must show up twice. Velocity then finds the feature behind it and turns it off. You can switch that off under **Automatic fixes and GitHub reports**.
+After you turn a feature or plan on, Velocity opens your pages with and without it at desktop and phone size and compares script errors, layout, layout shift, clickable links, menus and blocked time. **Check my site** starts it by hand. A difference must show up twice. Velocity then finds the feature behind it and turns it off. You can switch that off under **Automatic fixes and problem reports**.
 
 With **Watch for problems** on, script errors from real visits and PHP crashes are listed under **Problems**. New ones are checked when you open the dashboard. Forms, payments, hover menus and logged-in pages are not tested.
 
-## GitHub issues
+## Anonymous problem reports
+
+Velocity asks once whether it may send problem reports to its developers. Nothing is sent before the answer is yes. Reports contain the error text, the feature behind it and the versions of WordPress, PHP, theme and plugins. The site address, page addresses, visitor data and the names of custom themes and plugins are left out, and the site is shown as a code. The collector that receives them is in `collector/`. It joins the same problem from many sites into one issue in this repository.
+
+To answer for a site in `wp-config.php`, so nobody is asked:
+
+    define('VELOCITY_REPORTS',true);
+
+## GitHub issues in your own repository
 
 Enter a repository and a fine-grained token with only the permission "Issues: read and write". Each distinct problem becomes one issue. The same problem on another site becomes a comment. For many sites, set both in `wp-config.php`:
 

@@ -36,7 +36,7 @@ function velocity_details(){
 	if(!$r)return new WP_Error('velocity_release',__('The release details could not be loaded from GitHub. Please try again later.','velocity'));
 	$li='';
 	foreach(array_filter(array_map('trim',explode("\n",$r['notes'])),'strlen') as $l)$li.='<li>'.esc_html(ltrim($l,'*- ')).'</li>';
-	return (object)['name'=>'Velocity','slug'=>VELOCITY_SLUG,'version'=>$r['version'],'author'=>'<a href="https://www.digitalnil.com">Digital Nil</a>','homepage'=>'https://github.com/'.VELOCITY_REPO,'requires'=>$r['requires'],'tested'=>velocity_tested($r['tested']),'requires_php'=>$r['requires_php'],'last_updated'=>$r['date'],'download_link'=>$r['package'],'sections'=>['changelog'=>'<h4>'.esc_html($r['version']).'</h4><ul>'.$li.'</ul>']];}
+	return (object)['name'=>'Velocity','slug'=>VELOCITY_SLUG,'version'=>$r['version'],'author'=>'<a href="https://www.digitalnil.com">Velocity Team</a>','homepage'=>'https://github.com/'.VELOCITY_REPO,'requires'=>$r['requires'],'tested'=>velocity_tested($r['tested']),'requires_php'=>$r['requires_php'],'last_updated'=>$r['date'],'download_link'=>$r['package'],'sections'=>['changelog'=>'<h4>'.esc_html($r['version']).'</h4><ul>'.$li.'</ul>']];}
 
 /** Update that WordPress already knows about, for the notice in the dashboard. */
 function velocity_waiting(){

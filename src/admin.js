@@ -585,7 +585,7 @@ function drawHealth(){
 		if(!x){li.append(el('p','vl-sub',on.watch?'Nothing recorded so far.':'Nothing recorded. Turn on "'+label('watch')+'" to include errors from real visits.'));return li;}
 		const c=el('div','vl-chips');
 		c.append(el('span','vl-chip is-'+(x.fixed?'safe':x.by==='velocity'?'problem':x.by==='site'?'low':'care'),x.fixed?'Fixed automatically':x.by==='velocity'?'Caused by Velocity':x.by==='site'?'Not caused by Velocity':x.checked?'Could not be repeated':'Not checked yet'),el('strong','',(kind[x.type]||'Problem')+(x.feature&&$('[data-f="'+x.feature+'"]')?': '+label(x.feature):'')));
-		li.append(c,el('p','vl-msg',x.msg),el('p','vl-sub',[x.page&&'Page '+x.page,x.file,x.browser,'last seen '+new Date(x.last*1000).toLocaleDateString([],{dateStyle:'medium'})].filter(Boolean).join(' · ')));
+		li.append(c,el('p','vl-msg',x.msg),el('p','vl-sub',[x.page&&'Page '+x.page,x.file,x.browser,x.shared&&'reported to the developers','last seen '+new Date(x.last*1000).toLocaleDateString([],{dateStyle:'medium'})].filter(Boolean).join(' · ')));
 		if(/^https:\/\/github\.com\//.test(x.issue)){const a=el('a','','Open the GitHub issue');a.href=x.issue;a.target='_blank';a.rel='noopener';li.append(a);}
 		return li;}));
 	const g=V.github,f=$('#vl-git');
@@ -593,6 +593,8 @@ function drawHealth(){
 		f.repo.value=g.repo;
 		f.all.checked=g.all;
 		f.autofix.checked=autofix;
+		f.share.checked=V.share;
+		f.share.disabled=V.shareFixed;
 		f.token.placeholder=g.fixed?'Set in wp-config.php':g.hasToken?'Saved. Leave empty to keep it.':'github_pat_…';
 		f.token.disabled=f.repo.disabled=g.fixed;}
 	let e=$('.vl-giterr',f);
@@ -608,7 +610,9 @@ $('#vl-git').addEventListener('submit',async e=>{
 	b.disabled=true;
 	try{
 		autofix=f.autofix.checked;
-		await api('save',{autofix});
+		V.share=f.share.checked;
+		await api('save',{autofix,share:V.share});
+		$$('.vl-ask').forEach(x=>x.remove());
 		const r=await api('github',{repo:f.repo.value,token:f.token.value,all:f.all.checked});
 		V.github=r.github;
 		problems=r.problems;
