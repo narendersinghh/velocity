@@ -1,0 +1,26 @@
+=== Velocity ===
+Contributors: digitalnil
+Tags: cache, performance, minify, lazy load, page speed
+Requires at least: 6.2
+Tested up to: 7.1
+Requires PHP: 7.4
+Stable tag: 0.1.0
+License: GPL-2.0-or-later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Light, free performance plugin. Analyze your site, choose a plan, done.
+
+== Description ==
+
+Page caching, unused CSS removal, JavaScript optimization, lazy loading and more, all included. No licence, no account, no cron jobs, no database tables.
+
+The analysis shows what each feature is worth on your own site and tests whether it would break anything before you switch it on.
+
+== External services ==
+
+If you turn on "Host Google Fonts here", your server downloads the fonts your site already uses from fonts.googleapis.com and fonts.gstatic.com once. If you turn on "Click-to-play YouTube", video thumbnails load from i.ytimg.com.
+
+== Changelog ==
+
+= 0.1.0 =
+* First version.
