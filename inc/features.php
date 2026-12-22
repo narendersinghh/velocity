@@ -22,7 +22,7 @@ function velocity_features(){
 			'lazy'=>[__('Lazy load images and embeds','velocity'),__('Downloads images, maps and videos only when a visitor scrolls near them.','velocity')],
 			'lcp'=>[__('Load the main image first','velocity'),__('Tells the browser which image matters most, so it appears sooner.','velocity')],
 			'dimensions'=>[__('Add missing image sizes','velocity'),__('Reserves space for images, so the page does not jump while loading.','velocity')],
-			'youtube'=>[__('Click-to-play YouTube','velocity'),__('Shows the video thumbnail and loads the player only when someone clicks it.','velocity')],
+			'youtube'=>[__('Click-to-play YouTube','velocity'),__('Shows the thumbnail with a play button. The YouTube player loads only when someone clicks it. Also covers videos added with Elementor.','velocity')],
 			'webp'=>[__('Create WebP for new uploads','velocity'),__('Makes smaller WebP versions of the JPEG images you upload from now on.','velocity')]]],
 		'extra'=>[__('Navigation and cleanup','velocity'),[
 			'instant'=>[__('Faster next page','velocity'),__('Starts loading a page when a visitor points at its link.','velocity')],

@@ -9,7 +9,7 @@ A light, free performance plugin for WordPress. Every feature is included. There
 | Caching | Page caching, rebuild after edits, browser caching and compression, separate mobile cache |
 | CSS and fonts | Minify CSS, remove unused CSS, host Google Fonts locally |
 | JavaScript | Minify, load after the page, delay third-party scripts, remove jQuery Migrate |
-| Images and video | Lazy loading, main image first, missing image sizes, click-to-play YouTube, WebP for new uploads |
+| Images and video | Lazy loading, main image first, missing image sizes, click-to-play YouTube (also for Elementor videos), WebP for new uploads |
 | Navigation and cleanup | Faster next page, remove emoji script, slow down Heartbeat |
 
 Everything is off after activation. Open **Velocity** in the admin menu, click **Analyze my site**, then choose a plan: Safe, Balanced or Maximum.

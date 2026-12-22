@@ -155,10 +155,11 @@ function shape(w,d){
 			if(c.tagName.toLowerCase()!=='svg')walk(c,p);}})(d.body,'');
 	return m;}
 
-function changed(a,b,t){
+function changed(a,b,t,swap){
 	let all=0,diff=0;
 	for(const [k,v] of a){
-		if(b.get(k)!==v)continue;
+		// Replacing a video player removes its buttons. That is the point, not a problem.
+		if(b.get(k)!==v||(swap&&!t.has(k)))continue;
 		all++;
 		if(!same(t.get(k),v))diff++;}
 	return all?diff/all:0;}
@@ -229,7 +230,7 @@ async function analyze(){
 						const k=list.shift();
 						step('Testing on '+label.toLowerCase()+': '+$('label',$('[data-f="'+k+'"]')).textContent+'…');
 						const t=await visit(scan({velocity_try:k}),k==='delay_js'?w=>w.velocityRun&&w.velocityRun():null);
-						if(t)x.tests[k]={errors:t.errors.filter(e=>!x.a.errors.includes(e)&&!x.b.errors.includes(e)),wide:changed(x.a.wide,x.b.wide,t.wide),phone:changed(x.a.phone,x.b.phone,t.phone)};
+						if(t)x.tests[k]={errors:t.errors.filter(e=>!x.a.errors.includes(e)&&!x.b.errors.includes(e)),wide:changed(x.a.wide,x.b.wide,t.wide,k==='youtube'),phone:changed(x.a.phone,x.b.phone,t.phone,k==='youtube')};
 						step('',1);}};
 				await Promise.all([run(),run()]);}
 			else step('',RISKY.length);

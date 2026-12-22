@@ -49,6 +49,7 @@ class Velocity_Optimizer{
 		return velocity_write($f,$d)?$f:null;}
 
 	public function run($html){
+		if($this->on('youtube'))$html=$this->videos($html);
 		$tag='(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>';
 		$out=preg_replace_callback('#<!--.*?-->|<(script|style|noscript|textarea|template|svg|xmp)\b'.$tag.'.*?</\1\s*>|<(?:link|img|iframe)\b'.$tag.'#is',[$this,'tag'],$html);
 		if($out===null)return $html;
@@ -199,17 +200,80 @@ class Velocity_Optimizer{
 			if($this->stats!==null)$this->stats['lazy']++;}
 		return $p->get_updated_html();}
 
+	/** Permissions name YouTube, because a plain list would only apply to the thumbnail page. */
+	const ALLOW='accelerometer https://www.youtube.com https://www.youtube-nocookie.com; autoplay https://www.youtube.com https://www.youtube-nocookie.com; clipboard-write https://www.youtube.com https://www.youtube-nocookie.com; encrypted-media https://www.youtube.com https://www.youtube-nocookie.com; fullscreen https://www.youtube.com https://www.youtube-nocookie.com; gyroscope https://www.youtube.com https://www.youtube-nocookie.com; picture-in-picture https://www.youtube.com https://www.youtube-nocookie.com; web-share https://www.youtube.com https://www.youtube-nocookie.com';
+
+	/** Video id in any kind of YouTube address, or an empty string. Channels and bare playlists have no thumbnail. */
+	private static function youtube_id($u){return preg_match('~^(?:https?:)?(?://)?(?:www\.|m\.)?(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:(?:watch)?\?(?:.*&)?vi?=|(?:embed|v|vi|shorts|live)/))([\w-]{11})(?![\w-])~i',trim((string)$u),$m)&&!in_array($m[1],['videoseries','live_stream'],true)?$m[1]:'';}
+
+	/** The small page shown until the click: thumbnail, play button and a link that opens the player in the same frame. */
+	private function poster($id,$url,$title,$img=''){
+		if($this->stats!==null)$this->stats['youtube']++;
+		$play=esc_url(preg_replace('#^(?:https?:)?//#','https://',$url).(strpos($url,'?')===false?'?':'&').'autoplay=1');
+		$thumb='https://i.ytimg.com/vi/'.$id.'/';
+		// Large players switch to the sharp thumbnail. YouTube sends a 120 pixel image when it has none.
+		$big=$img===''?' onload="if(innerWidth>480&&!this.b){var t=this,i=t.b=new Image;i.onload=function(){if(i.naturalWidth>120)t.src=i.src};i.src=\''.$thumb.'maxresdefault.jpg\'}"':'';
+		return '<!doctype html><style>*{margin:0}a{position:fixed;inset:0;display:block;background:#000}img{width:100%;height:100%;object-fit:cover}b{position:absolute;top:50%;left:50%;width:68px;height:48px;margin:-24px 0 0 -34px;border-radius:12px;background:#212121cc}a:hover b,a:focus b{background:#f00}b:after{content:"";position:absolute;top:14px;left:27px;border:solid transparent;border-width:10px 0 10px 17px;border-left-color:#fff}</style><a href="'.$play.'" referrerpolicy="strict-origin-when-cross-origin" aria-label="'.esc_attr($title!==''?$title:__('Play video','velocity')).'"><img src="'.esc_url($img!==''?$img:$thumb.'hqdefault.jpg').'" alt=""'.$big.'><b></b></a>';}
+
+	private function player($id,$args,$style,$title='',$img='',$host='www.youtube.com'){
+		$args=array_filter($args,function($v){return $v!==null&&$v!=='';});
+		$u='https://'.$host.'/embed/'.$id.'?'.http_build_query($args+['playsinline'=>1],'','&');
+		return '<iframe src="'.esc_url($u).'" srcdoc="'.htmlspecialchars($this->poster($id,$u,$title,$img),ENT_QUOTES).'" title="'.esc_attr($title!==''?$title:__('YouTube video','velocity')).'" allow="'.self::ALLOW.'" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="'.$style.'"></iframe>';}
+
+	/** Videos that page builders create with JavaScript. Their empty box gets the thumbnail, and their script is told to skip it. */
+	private function videos($html){
+		if(strpos($html,'video/youtube')!==false)$html=preg_replace_callback('#<video\b((?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+)>(?:(?!</video).)*+</video>#is',function($m){
+			if(strpos($m[0],'video/youtube')===false||$this->skipped($m[0])||!preg_match('/\ssrc\s*=\s*["\']([^"\']*youtu[^"\']*)/i',$m[0],$s)||!($id=self::youtube_id(html_entity_decode($s[1]))))return $m[0];
+			$p=new WP_HTML_Tag_Processor($m[0]);
+			if(!$p->next_tag()||$p->get_attribute('autoplay')!==null)return $m[0];
+			$w=(int)$p->get_attribute('width')?:16;$h=(int)$p->get_attribute('height')?:9;
+			return $this->player($id,['loop'=>$p->get_attribute('loop')!==null?1:null,'playlist'=>$p->get_attribute('loop')!==null?$id:null],"display:block;width:100%;height:auto;aspect-ratio:$w/$h;border:0",'',(string)$p->get_attribute('poster'));},$html)??$html;
+		if(!preg_match_all('/youtube_url|data-e-type="e-youtube"/',$html,$all,PREG_OFFSET_CAPTURE))return $html;
+		// From the last one to the first, so earlier positions stay correct.
+		foreach(array_reverse($all[0]) as $x){
+			$at=strrpos(substr($html,0,$x[1]),'<div');
+			if($at===false||!preg_match('#\G<div\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>#i',$html,$m,0,$at))continue;
+			$tag=$m[0];$end=$at+strlen($tag);
+			if($end<$x[1]||$this->skipped($tag))continue;
+			$p=new WP_HTML_Tag_Processor($tag);
+			$p->next_tag();
+			$s=json_decode((string)$p->get_attribute('data-settings'),true);
+			if(!is_array($s)||!empty($s['autoplay']))continue;
+			$args=['controls'=>empty($s['controls'])?0:null,'start'=>$s['start']??null,'end'=>$s['end']??null,'mute'=>empty($s['mute'])?null:1,'cc_load_policy'=>empty($s['cc_load_policy'])?null:1];
+			if($x[0]==='youtube_url'){
+				$box='<div class="elementor-video"></div>';
+				$pos=strpos($html,$box,$end);
+				$next=strpos($html,'data-settings=',$end);
+				$id=self::youtube_id($s['youtube_url']??'');
+				// A cover image chosen by the author already waits for a click.
+				if(($s['video_type']??'')!=='youtube'||!$id||$pos===false||($next!==false&&$next<$pos)||(!empty($s['show_image_overlay'])&&!empty($s['image_overlay']['url'])))continue;
+				$args['rel']=empty($s['rel'])?0:1;
+				$host=empty($s['yt_privacy'])?'www.youtube.com':'www.youtube-nocookie.com';
+				$s['video_type']='velocity';}
+			else{
+				$id=self::youtube_id($s['source']??'');
+				if(!$id||substr($html,$end,6)!=='</div>')continue;
+				$box='';$pos=$end;
+				$args['rel']=empty($s['rel'])?1:0;
+				$host=empty($s['privacy'])?'www.youtube.com':'www.youtube-nocookie.com';
+				$s['source']='';}
+			if(!empty($s['loop']))$args+=['loop'=>1,'playlist'=>$id];
+			$html=substr_replace($html,$this->player($id,$args,'display:block;width:100%;height:100%;border:0','','',$host),$pos,strlen($box));
+			$p->set_attribute('data-settings',wp_json_encode($s));
+			$html=substr_replace($html,$p->get_updated_html(),$at,strlen($tag));}
+		return $html;}
+
 	private function iframe($t){
 		// The HTML API only reads an iframe that is closed.
 		$p=new WP_HTML_Tag_Processor($t.'</iframe>');
 		if(!$p->next_tag())return $t;
 		$src=(string)$p->get_attribute('src');
-		if($this->on('youtube')&&preg_match('#^(?:https?:)?//(?:www\.)?youtube(?:-nocookie)?\.com/embed/([\w-]{11})(?:\?(.*))?$#',$src,$m)&&$p->get_attribute('srcdoc')===null&&!preg_match('/autoplay=1|enablejsapi=1|list=/',$m[2]??'')){
-			$play=esc_url(preg_replace('#^//#','https://',$src).(strpos($src,'?')===false?'?':'&').'autoplay=1');
-			$title=esc_attr((string)$p->get_attribute('title')?:__('Play video','velocity'));
-			$p->set_attribute('srcdoc','<style>*{margin:0}a{position:fixed;inset:0;display:block;background:#000}img{width:100%;height:100%;object-fit:cover}b{position:absolute;top:50%;left:50%;width:68px;height:48px;margin:-24px 0 0 -34px;border-radius:12px;background:#f00}b:after{content:"";position:absolute;top:14px;left:27px;border:solid transparent;border-width:10px 0 10px 17px;border-left-color:#fff}</style><a href="'.$play.'" aria-label="'.$title.'"><img src="https://i.ytimg.com/vi/'.$m[1].'/hqdefault.jpg" alt=""><b></b></a>');
-			if($p->get_attribute('referrerpolicy')===null)$p->set_attribute('referrerpolicy','strict-origin-when-cross-origin');
-			if($this->stats!==null)$this->stats['youtube']++;}
+		// Lazy-load plugins keep the real address in data-src.
+		$real=$src===''||strpos($src,'about:')===0||strpos($src,'data:')===0?(string)($p->get_attribute('data-src')??$p->get_attribute('data-lazy-src')):$src;
+		if($this->on('youtube')&&$p->get_attribute('srcdoc')===null&&($id=self::youtube_id($real))&&strpos($real,'/embed/')&&!preg_match('/[?&;]autoplay=1/',$real)){
+			$p->set_attribute('srcdoc',$this->poster($id,$real,(string)$p->get_attribute('title')));
+			$p->set_attribute('allow',self::ALLOW);
+			if($p->get_attribute('referrerpolicy')===null)$p->set_attribute('referrerpolicy','strict-origin-when-cross-origin');}
 		if($this->on('lazy')&&$p->get_attribute('loading')===null&&$src!==''&&strpos($src,'about:')!==0){
 			$p->set_attribute('loading','lazy');
 			if($this->stats!==null)$this->stats['iframes']++;}
