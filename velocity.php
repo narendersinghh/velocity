@@ -8,10 +8,14 @@
  * Author: Digital Nil
  * Author URI: https://www.digitalnil.com
  * License: GPL-2.0-or-later
+ * Update URI: https://github.com/narendersinghh/velocity
  * Text Domain: velocity
  */
 defined('ABSPATH')||exit;
 define('VELOCITY_VER','0.1.0');
+define('VELOCITY_REPO','narendersinghh/velocity');
+// Not "velocity", which can belong to another plugin on WordPress.org.
+define('VELOCITY_SLUG','velocity-digitalnil');
 define('VELOCITY_FILE',__FILE__);
 define('VELOCITY_DIR',__DIR__.'/');
 define('VELOCITY_CACHE',WP_CONTENT_DIR.'/cache/velocity');
@@ -22,7 +26,7 @@ require VELOCITY_DIR.'inc/cache.php';
 /** All settings live in one autoloaded option, so the plugin adds no database query to a page view. */
 function velocity_settings($reload=false){
 	static $s=null;
-	if($s===null||$reload)$s=array_merge(['on'=>[],'preset'=>'','ttl'=>10,'skip_urls'=>'','skip_files'=>'','secret'=>'','autofix'=>1],(array)get_option('velocity',[]));
+	if($s===null||$reload)$s=array_merge(['on'=>[],'preset'=>'','ttl'=>10,'skip_urls'=>'','skip_files'=>'','secret'=>'','autofix'=>1,'ver'=>''],(array)get_option('velocity',[]));
 	return $s;}
 
 /** Signed, short-lived token that lets the analyzer load pages as a logged-out visitor. */
@@ -114,6 +118,16 @@ function velocity_boot(){
 			add_filter('wp_speculation_rules_configuration',function($c){return is_array($c)?['mode'=>'prefetch','eagerness'=>'moderate']:$c;});
 			add_filter('wp_speculation_rules_href_exclude_paths',function($p)use($skip){return array_merge((array)$p,$skip);});}
 		else add_action('wp_footer',function()use($skip){if(!is_user_logged_in())echo '<script type="speculationrules">'.wp_json_encode(['prefetch'=>[['source'=>'document','where'=>['and'=>[['href_matches'=>'/*'],['not'=>['href_matches'=>array_merge($skip,['/wp-*','/*\?(.+)'])]],['not'=>['selector_matches'=>'a[rel~="nofollow"],a[download]']]]],'eagerness'=>'moderate']]]).'</script>';});}
+	// WordPress calls these only during its own update check, so visitors and cron get no extra work.
+	add_filter('update_plugins_github.com',function($u,$data,$file){
+		if($file!==plugin_basename(VELOCITY_FILE))return $u;
+		require_once VELOCITY_DIR.'inc/update.php';
+		return velocity_update();},10,3);
+	add_filter('plugins_api',function($r,$do,$a){
+		if($do!=='plugin_information'||($a->slug??'')!==VELOCITY_SLUG)return $r;
+		require_once VELOCITY_DIR.'inc/update.php';
+		return velocity_details();},10,3);
+	if(velocity_settings()['ver']!==VELOCITY_VER)add_action('init',function(){require_once VELOCITY_DIR.'inc/update.php';velocity_updated();},99);
 	add_action('rest_api_init',function(){require_once VELOCITY_DIR.'inc/admin.php';velocity_rest();});
 	if(is_admin())require_once VELOCITY_DIR.'inc/admin.php';
 	add_action('admin_bar_menu',function($bar){
@@ -124,6 +138,7 @@ function velocity_boot(){
 register_activation_hook(__FILE__,function(){
 	$s=velocity_settings(true);
 	if($s['secret']==='')$s['secret']=wp_generate_password(40,false);
+	$s['ver']=VELOCITY_VER;
 	update_option('velocity',$s,true);
 	require_once VELOCITY_DIR.'inc/setup.php';
 	velocity_apply($s);});

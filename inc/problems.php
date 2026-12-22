@@ -117,6 +117,9 @@ function velocity_report(){
 	set_transient('velocity_sending',1,60);
 	$day=gmdate('Y-m-d');
 	if($g['day']!==$day){$g['day']=$day;$g['sent']=0;}
+	// Asked every time, because a private repository can be made public later. When in doubt it counts as public.
+	$repo=velocity_github_call($g,'GET','');
+	$private=!is_wp_error($repo)&&($repo['private']??false)===true;
 	$open=velocity_github_call($g,'GET','/issues?state=open&labels=velocity-report&per_page=100');
 	$err=is_wp_error($open)?$open->get_error_message():'';
 	$links=[];
@@ -125,7 +128,7 @@ function velocity_report(){
 		$g['sent']++;
 		$known=null;
 		foreach($open as $i)if(strpos((string)($i['body']??''),'velocity-id:'.$id)!==false){$known=$i;break;}
-		list($title,$body)=velocity_issue($id,$e);
+		list($title,$body)=velocity_issue($id,$e,$private);
 		// The same problem on another site becomes a comment, not a second issue.
 		$r=$known?velocity_github_call($g,'POST','/issues/'.(int)$known['number'].'/comments',['body'=>$body]):velocity_github_call($g,'POST','/issues',['title'=>$title,'body'=>$body,'labels'=>['velocity-report',$e['by']==='velocity'?'plugin':'site']]);
 		if(is_wp_error($r)){$err=$r->get_error_message();break;}
@@ -141,7 +144,7 @@ function velocity_report(){
 	delete_transient('velocity_sending');}
 
 /** Text of an issue. Everything that came from outside sits in a code block, so it cannot add links or mentions. */
-function velocity_issue($id,$e){
+function velocity_issue($id,$e,$private=false){
 	require_once VELOCITY_DIR.'inc/features.php';
 	require_once ABSPATH.'wp-admin/includes/plugin.php';
 	$plain=function($v){return str_replace(['`','@'],["'",'(at)'],(string)$v);};
@@ -150,9 +153,29 @@ function velocity_issue($id,$e){
 	$types=['js'=>'Script error','php'=>'PHP error','layout'=>'Layout change','shift'=>'Layout shift','links'=>'Link or button does not work','controls'=>'Menu or button does not respond','freeze'=>'Page freezes','load'=>'Page does not load','conflict'=>'Plugin conflict'];
 	$t=$types[$e['type']]??'Problem';
 	$plugins=[];
-	foreach(get_plugins() as $f=>$p)if(is_plugin_active($f))$plugins[]=$p['Name'].' '.$p['Version'];
 	$th=wp_get_theme();
+	$theme=$th->get('Name').' '.$th->get('Version').($th->parent()?' (child of '.$th->parent()->get('Name').')':'');
+	// Themes and plugins made for one client often carry the client's name. Those on WordPress.org are safe to name.
+	$known=[];
+	foreach(['plugins','themes'] as $k){$u=get_site_transient('update_'.$k);$known[$k]=array_merge((array)($u->response??[]),(array)($u->no_update??[]));}
+	$folders=array_map('dirname',array_keys($known['plugins']));
+	$folders[]=dirname(plugin_basename(VELOCITY_FILE));
+	$other=0;
+	foreach(get_plugins() as $f=>$p)if(is_plugin_active($f)){if($private||in_array(dirname($f),$folders,true))$plugins[]=$p['Name'].' '.$p['Version'];else $other++;}
+	if($other)$plugins[]=$other.' not on WordPress.org';
+	if(!$private){
+		// Everyone can read a public repository, so nothing may point to the website.
+		$host=(string)wp_parse_url(home_url(),PHP_URL_HOST);
+		$bare=(string)preg_replace('/^www\./i','',$host);
+		foreach(['msg','file'] as $k){
+			$x=preg_replace('#(?:https?:)?//(?:www\.)?'.preg_quote($bare,'#').'(?::\d+)?(?:/(?!wp-(?:content|includes|admin)/)[^\s"\'()<>]*)?#i','[site]',$e[$k])??'';
+			$x=str_ireplace([$host,$bare],'[site]',$x);
+			$e[$k]=preg_replace_callback('#wp-content/(plugins|themes)/([^/\s"\']+)#',function($m)use($folders,$known){return in_array($m[2],$m[1]==='plugins'?$folders:array_keys($known['themes']),true)?$m[0]:'wp-content/'.$m[1].'/[custom]';},$x)??'';}
+		if(!isset($known['themes'][$th->get_stylesheet()]))$theme=$th->parent()&&isset($known['themes'][$th->get_template()])?'child of '.$th->parent()->get('Name').' '.$th->parent()->get('Version'):'not on WordPress.org';
+		if(!preg_match('#^(?:\[site\])?/?wp-(?:content|includes|admin)/#',$e['file']))$e['file']=$e['file']===''?'':'Inline script';
+		$e['page']=$e['page']===''?'':($e['page']==='/'?'Home page':'Inner page');
+		if(in_array($e['type'],['links','controls'],true))$e['msg']=preg_replace('/"[^"]*"/','"…"',$e['msg']);}
 	$rows=['Problem: '.$t,'Message: '.$e['msg'],'File: '.($e['file']?:'-'),'Page: '.($e['page']?:'-'),'Caused by: '.($e['by']==='velocity'?'Velocity':($e['by']==='site'?'theme or another plugin':'not checked yet')),'Feature: '.($e['feature']!==''?($names[$e['feature']]??$e['feature']):'-'),'Fixed on the site: '.($e['fixed']?'yes, the feature was turned off':'no'),'Browser: '.($e['browser']?:'-'),'First seen: '.gmdate('Y-m-d H:i',$e['first']).' UTC'];
-	$env=['Site: '.home_url(),'Velocity: '.VELOCITY_VER,'WordPress: '.get_bloginfo('version'),'PHP: '.PHP_VERSION,'Server: '.($_SERVER['SERVER_SOFTWARE']??'-'),'Theme: '.$th->get('Name').' '.$th->get('Version').($th->parent()?' (child of '.$th->parent()->get('Name').')':''),'Features on: '.implode(', ',array_keys(array_filter((array)velocity_settings()['on']))),'Plugins: '.implode(', ',$plugins)];
+	$env=['Site: '.($private?home_url():'hidden, code '.substr(hash_hmac('sha256',home_url(),velocity_settings()['secret']),0,10)),'Velocity: '.VELOCITY_VER,'WordPress: '.get_bloginfo('version'),'PHP: '.PHP_VERSION,'Server: '.($_SERVER['SERVER_SOFTWARE']??'-'),'Theme: '.$theme,'Features on: '.implode(', ',array_keys(array_filter((array)velocity_settings()['on']))),'Plugins: '.implode(', ',$plugins)];
 	$block=function($a)use($plain){return "```text\n".implode("\n",array_map($plain,$a))."\n```\n";};
 	return [mb_substr($t.($e['feature']!==''?' ['.($names[$e['feature']]??$e['feature']).']':'').': '.$plain($e['msg']),0,160),"Reported automatically by the Velocity plugin.\n\n".$block($rows)."\n**Website**\n\n".$block($env)."\nvelocity-id:$id\n"];}

@@ -38,7 +38,20 @@ Enter a repository and a fine-grained token with only the permission "Issues: re
     define('VELOCITY_GITHUB_REPO','owner/name');
     define('VELOCITY_GITHUB_TOKEN','github_pat_…');
 
+If the repository is public, the site address, page, link names and the names of custom themes and plugins are left out, and the site is shown as a code.
+
 Never put a token in the plugin itself. Anyone who downloads the plugin could read it.
+
+## Updates
+
+New versions appear on the Plugins page and in the Velocity dashboard, and automatic updates work like for any other plugin. WordPress asks GitHub for the latest release during its normal update check. No token is needed, but the repository must be public.
+
+To publish a version:
+
+1. Change the version in `velocity.php` (twice) and the stable tag in `readme.txt`, and add the changes under `== Changelog ==`.
+2. Publish a GitHub release with the tag `v` plus the version, for example `v0.2.0`.
+
+The release workflow checks the versions, builds `velocity.zip` and attaches it. If the tag and the version differ it stops, and no site is offered the update. Drafts and pre-releases are never offered.
 
 ## If something looks wrong
 

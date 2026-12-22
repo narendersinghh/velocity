@@ -1,0 +1,22 @@
+name: Release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - run: php tests/run.php
+      - run: php bin/build.php && git diff --exit-code -- assets
+      - run: php bin/package.php "$TAG"
+      # The zip goes first: sites only see the release once velocity.json is there.
+      - run: gh release upload "$TAG" dist/velocity.zip --clobber
+      - run: gh release upload "$TAG" dist/velocity.json --clobber
