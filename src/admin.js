@@ -26,7 +26,7 @@ function toast(x,bad){
 	toastTimer=setTimeout(()=>t.classList.remove('is-on'),bad?9000:4000);}
 
 /* ---------- Dashboard ---------- */
-const failed=()=>report?Object.keys(report.features).filter(k=>report.features[k].risk==='problem'):[];
+const failed=()=>[...new Set((report?Object.keys(report.features).filter(k=>report.features[k].risk==='problem'):[]).concat(result?result.issues.filter(x=>x.level==='problem'&&x.feature).map(x=>x.feature):[]))];
 const needed=()=>report&&report.features.mobile_cache&&report.features.mobile_cache.level==='high'?['mobile_cache']:[];
 const planSet=k=>V.plans[k].filter(f=>!V.blocked[f]&&!failed().includes(f)).concat(needed().filter(f=>!V.blocked[f]));
 
@@ -48,7 +48,7 @@ function draw(){
 		$('.vl-tag',b).hidden=!report||report.suggest!==k;
 		const n=planSet(k).length,ms=report?planTime(k):0;
 		$('em',b).textContent=many(n,'feature')+(ms>=50?' · about '+sec(ms)+' faster':'');});
-	$$('.vl-row').forEach(r=>{
+	$$('.vl-row[data-f]').forEach(r=>{
 		const k=r.dataset.f,i=$('input',r);
 		i.checked=!!on[k];
 		i.disabled=!!V.blocked[k]&&!on[k];
@@ -59,7 +59,8 @@ function draw(){
 	w.replaceChildren(...(report?report.warn:[]).map(x=>el('p','vl-alert',x)));
 	const t=$('#vl-top');
 	t.hidden=!report||!report.top.length;
-	if(!t.hidden)t.replaceChildren(...report.top.map(x=>{const d=el('div');d.append(el('dt','',x[0]),el('dd','',x[1]));return d;}));}
+	if(!t.hidden)t.replaceChildren(...report.top.map(x=>{const d=el('div');d.append(el('dt','',x[0]),el('dd','',x[1]));return d;}));
+	drawHealth();}
 
 const LEVEL={high:'High benefit',medium:'Medium benefit',low:'Small benefit',none:'No benefit here'};
 const RISK={safe:'Safe',care:'Check after enabling',problem:'Problem found'};
@@ -79,12 +80,14 @@ function note(row,k){
 	if(r.riskText)n.append(el('p','',r.riskText));
 	if(r.facts.length){const u=el('ul');r.facts.forEach(f=>u.append(el('li','',f)));n.append(u);}}
 
-let queue=Promise.resolve();
+let queue=Promise.resolve(),tested=Object.keys(on);
 function save(data,done){
 	queue=queue.then(async()=>{
 		try{
 			const r=await api('save',data);
 			if(data.on){on=r.on;plan=r.plan;}
+			if(data.on&&active().some(k=>!tested.includes(k)))checkSoon();
+			tested=active();
 			draw();
 			const m=Object.values(r.messages);
 			if(m.length)toast(m.join(' '),true);else toast(done);}
@@ -103,7 +106,7 @@ $$('.vl-plan').forEach(b=>b.addEventListener('click',()=>{
 	on={};
 	planSet(k).forEach(f=>on[f]=1);
 	draw();
-	save({on:on,plan:k},$('b',b).textContent+' plan is on.'+(left.length?' Left off because the analysis found a problem: '+left.join(', ')+'.':''));}));
+	save({on:on,plan:k},$('b',b).textContent+' plan is on.'+(left.length?' Left off because a check found a problem: '+left.join(', ')+'.':''));}));
 
 $('#vl-purge').addEventListener('click',async()=>{try{await api('purge');toast('Cache cleared.');}catch(e){toast(e.message,true);}});
 $('#vl-form').addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target);save({skip_urls:f.get('skip_urls'),skip_files:f.get('skip_files'),ttl:+f.get('ttl')||10},'Saved.');});
@@ -192,6 +195,7 @@ const RISKY=['minify_css','unused_css','minify_js','defer_js','delay_js','jquery
 async function analyze(){
 	if(busy)return;
 	busy=true;
+	$('#vl-check').disabled=true;
 	const b=$('#vl-scan'),p=$('#vl-prog'),bar=$('i',p),txt=$('p',p);
 	b.disabled=true;
 	p.hidden=false;
@@ -244,7 +248,7 @@ async function analyze(){
 		toast(bad?'Analysis finished. '+many(bad,'option')+' would cause a problem, see the notes below.':'Analysis finished. See the notes below each feature.');}
 	catch(e){toast('The analysis stopped. '+e.message,true);}
 	busy=false;
-	b.disabled=false;
+	b.disabled=$('#vl-check').disabled=false;
 	p.hidden=true;}
 
 /* Turns the measurements into plain advice. */
@@ -308,6 +312,7 @@ function judge(S,P,probe,asset){
 	set('instant',build>=300?'high':'medium',0,'The next page opens up to '+sec(build+TRIP*2)+' sooner',['Works in Chrome and Edge. Other browsers ignore it.'],'safe','Cart, checkout and logout links are skipped.');
 	const em=P.some(x=>x.stats.emoji);
 	set('emoji',em?'low':'none',em?S.emoji/2.7/NET:0,em?kb(S.emoji/2.7)+' and one script less':'Already removed',[],'safe',em?'Emojis look the same.':'');
+	set('watch','medium',0,'You hear about broken pages before your visitors complain',['Adds about 1 KB to a page. Sends nothing while everything works.'],'safe','Stores the error text, page and browser name. No IP address and nothing about the visitor.');
 	set('heartbeat','low',0,'Fewer background requests while you edit',['An open editor tab sends about 360 requests an hour now, 60 with this on.'],'safe','Autosave and edit locks keep working.');
 
 	const ok=k=>F[k]&&F[k].risk!=='problem';
@@ -323,5 +328,298 @@ function judge(S,P,probe,asset){
 	if(errs.length)warn.push('Your site already has a script error, before any optimization: "'+errs[0].slice(0,160)+'".');
 	return{pages:P.map(x=>x.label),top,features:F,warn,suggest};}
 
+/* ---------- Health check ---------- */
+/* Loads each page without Velocity (twice, to learn what changes by itself) and with the current features, then compares.
+   A difference must show up twice before it counts. The feature behind it is found by switching halves on and off. */
+const UNSEEN=['page_cache','warm','browser_cache','mobile_cache','webp','heartbeat','watch'];
+const active=()=>Object.keys(on).filter(k=>!UNSEEN.includes(k));
+const label=k=>$('label',$('[data-f="'+k+'"]')).textContent;
+const SKIP=/^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE|META|BR|SOURCE|IFRAME)$/;
+/* Same address for the same element on every load, whatever Velocity adds around it. */
+function place(e,d){
+	let p='';
+	for(;e&&e!==d.body;e=e.parentElement){
+		let i=0;
+		for(let s=e.previousElementSibling;s;s=s.previousElementSibling)if(!SKIP.test(s.tagName))i++;
+		p='>'+e.tagName+i+p;}
+	return p;}
+const seen=(e,w)=>{const r=e.getBoundingClientRect(),s=w.getComputedStyle(e);return r.width>4&&r.height>4&&s.visibility!=='hidden'&&+s.opacity>.05;};
+const called=e=>'"'+((e.getAttribute('aria-label')||e.innerText||e.title||e.value||'').trim().replace(/\s+/g,' ').slice(0,40)||e.tagName.toLowerCase())+'"';
+
+/* Is each link and button really the thing you would hit when you click it? */
+function links(w,d){
+	const m=new Map();
+	$$('a[href],button,[role=button],input:not([type=hidden]),select,textarea,summary',d).filter(e=>seen(e,w)).slice(0,150).forEach(e=>{
+		let r=e.getBoundingClientRect();
+		w.scrollTo({top:r.top+w.scrollY-w.innerHeight/2+r.height/2,behavior:'instant'});
+		r=e.getClientRects()[0]||e.getBoundingClientRect();
+		const x=r.left+r.width/2,y=r.top+r.height/2;
+		if(x<0||x>w.innerWidth||y<0||y>w.innerHeight)return;
+		const h=d.elementFromPoint(x,y);
+		m.set(place(e,d),{ok:!!h&&(e.contains(h)||!!(h.control&&h.control===e)),name:called(e),to:e.tagName==='A'?e.href.replace(/[?&](velocity_\w+|r)=[^&#]*/g,''):''});});
+	w.scrollTo({top:0,behavior:'instant'});
+	return m;}
+
+/* Clicks menus, tabs and similar switches. Never links to other pages, forms, carts or consent buttons. */
+async function controls(w,d){
+	const m=new Map(),never=/cookie|consent|accept|agree|cart|basket|buy|checkout|delete|remove|subscribe|submit|log.?out|like|vote|pay|share|print|download/i;
+	w.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(a&&!a.getAttribute('href').startsWith('#'))e.preventDefault();},true);
+	w.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();},true);
+	w.open=()=>null;
+	const list=$$('[aria-expanded],[aria-haspopup=true],[role=tab],summary,button,[data-toggle],[data-bs-toggle],[class*=menu-toggle],[class*=hamburger],[class*=tab-title],[class*=accordion-header]',d).filter(e=>seen(e,w)&&!(e.form&&e.type!=='button')&&!(e.tagName==='A'&&e.hasAttribute('href')&&!e.getAttribute('href').startsWith('#'))&&!never.test(called(e)+' '+e.id+' '+e.getAttribute('class'))).slice(0,10);
+	const state=e=>{let n=0;for(const x of $$('body *',d).slice(0,3000)){const r=x.getBoundingClientRect();if(r.width>1&&r.height>1&&w.getComputedStyle(x).visibility!=='hidden')n++;}return{n,k:[e.getAttribute('aria-expanded'),e.getAttribute('class'),d.body.className,e.parentElement&&e.parentElement.className,n].join('|')};};
+	for(const e of list){
+		if(!e.isConnected||!seen(e,w))continue;
+		const key=place(e,d),name=called(e),r=e.getBoundingClientRect(),o={bubbles:true,cancelable:true,view:w,clientX:r.left+r.width/2,clientY:r.top+r.height/2};
+		const press=()=>{e.dispatchEvent(new w.PointerEvent('pointerdown',o));e.dispatchEvent(new w.MouseEvent('mousedown',o));e.dispatchEvent(new w.PointerEvent('pointerup',o));e.dispatchEvent(new w.MouseEvent('mouseup',o));e.click();};
+		const a=state(e);
+		press();
+		await wait(m.size?450:800);
+		const b=state(e);
+		m.set(key,{ok:a.k!==b.k,shown:b.n-a.n,name});
+		if(a.k!==b.k&&e.isConnected&&seen(e,w)){press();await wait(350);}}
+	return m;}
+
+const showing=()=>document.hidden?new Promise(r=>document.addEventListener('visibilitychange',function f(){if(!document.hidden){document.removeEventListener('visibilitychange',f);r();}})):Promise.resolve();
+
+async function inspect(u,phone){
+	for(let go=0;go<3;go++){
+		await showing();
+		const f=el('iframe');
+		let away=false;
+		const left=()=>{away=true;};
+		document.addEventListener('visibilitychange',left);
+		f.setAttribute('aria-hidden','true');
+		f.tabIndex=-1;
+		// Browsers only measure layout shift in frames that are painted, so it is practically invisible instead of hidden.
+		f.style.cssText='position:fixed;left:0;top:0;border:0;opacity:.01;pointer-events:none;z-index:-1;width:'+(phone?'390px;height:844px':'1280px;height:900px');
+		document.body.append(f);
+		try{
+			const ok=await Promise.race([new Promise(r=>{f.onload=()=>r(true);f.src=u;}),wait(20000)]);
+			const w=f.contentWindow;
+			let d=null;
+			try{d=w.document;}catch(e){return null;}
+			if(!d||!d.body||!w.velocityErrors)return null;
+			if(!ok)return{stuck:true};
+			await wait(1500);
+			const shift=w.velocityShift,block=w.velocityBlock;
+			$$('img',d).forEach(i=>{i.loading='eager';});
+			for(let i=0;i<20&&$$('img',d).some(x=>x.src&&!x.complete);i++)await wait(150);
+			const map=shape(w,d),hit=links(w,d),press=await controls(w,d);
+			if(away)continue;
+			return{shift,block,map,links:hit,controls:press,errors:[...new Set(w.velocityErrors)].filter(x=>!/ResizeObserver loop/.test(x))};}
+		finally{f.remove();document.removeEventListener('visibilitychange',left);}}
+	return null;}
+
+/* What is worse in T than in both loads without Velocity? */
+function worse(A,B,T,set){
+	const r=[],add=(kind,level,text,msg)=>r.push({kind,level,text,msg});
+	if(!T)return r;
+	if(T.stuck){add('load','problem','The page did not finish loading within 20 seconds.');return r;}
+	const swap=set.includes('youtube');
+	T.errors.filter(e=>!A.errors.includes(e)&&!B.errors.includes(e)).forEach(e=>add('js','problem','New script error: '+e,e));
+	const c=changed(A.map,B.map,T.map,swap);
+	if(c>.05)add('layout','problem','The page looks different: '+Math.round(c*100)+'% of its elements changed size or style.');
+	else if(c>.003)add('layout','care','Small layout changes: '+(c*100).toFixed(1)+'% of elements.');
+	if(T.shift!==null){
+		const s=Math.max(A.shift,B.shift);
+		if(T.shift>.25&&T.shift>s+.15)add('shift','problem','The page jumps while loading: layout shift went from '+s.toFixed(2)+' to '+T.shift.toFixed(2)+'.');
+		else if(T.shift>.1&&T.shift>s+.05)add('shift','care','The page moves a little while loading: layout shift went from '+s.toFixed(2)+' to '+T.shift.toFixed(2)+'.');}
+	if(T.block!==null){
+		const s=Math.max(A.block,B.block);
+		if(T.block>s*1.5+400)add('freeze','care','Scripts block the page for longer: '+Math.round(s)+' ms before, '+Math.round(T.block)+' ms now.');}
+	const dead=[],moved=[];
+	for(const [k,a] of A.links){
+		const b=B.links.get(k),t=T.links.get(k);
+		if(!a.ok||!b||!b.ok||a.name!==b.name)continue;
+		if(t?!t.ok:!swap)dead.push(a.name);
+		else if(t&&a.to===b.to&&t.to!==a.to)moved.push(a.name);}
+	if(dead.length)add('links','problem',many(dead.length,'link or button','links or buttons')+' cannot be clicked: '+[...new Set(dead)].slice(0,3).join(', ')+'.');
+	if(moved.length)add('links','problem',many(moved.length,'link')+' leads to a different address: '+[...new Set(moved)].slice(0,3).join(', ')+'.');
+	const mute=[],odd=[];
+	for(const [k,a] of A.controls){
+		const b=B.controls.get(k),t=T.controls.get(k);
+		if(!a.ok||!b||!b.ok)continue;
+		if(t?!t.ok:!swap)mute.push(a.name);
+		else if(t&&a.shown===b.shown&&a.shown>0&&Math.abs(t.shown-a.shown)>Math.max(2,a.shown*.3))odd.push(a.name);}
+	if(mute.length)add('controls','problem',many(mute.length,'menu or button does','menus or buttons do')+' not respond to a click: '+[...new Set(mute)].slice(0,3).join(', ')+'.');
+	if(odd.length)add('controls','care','Opens something different than before: '+[...new Set(odd)].slice(0,3).join(', ')+'.');
+	return r;}
+
+const SUSPECT={js:['defer_js','minify_js','delay_js','jquery_migrate'],controls:['defer_js','unused_css','delay_js'],links:['unused_css','defer_js'],layout:['unused_css','defer_js','minify_css'],shift:['unused_css','defer_js','dimensions'],freeze:['defer_js','delay_js'],load:['defer_js']};
+const likely=(kind,set)=>(SUSPECT[kind]||[]).filter(k=>set.includes(k)).concat(set.filter(k=>!(SUSPECT[kind]||[]).includes(k)));
+
+let turn=0,timer=null,checking=false,result=V.health,problems=V.problems,autofix=V.autofix;
+/* After a change, wait for more clicks before starting. */
+function checkSoon(){
+	clearTimeout(timer);
+	turn++;
+	timer=setTimeout(()=>busy&&!checking?checkSoon():check(),1500);}
+
+async function check(){
+	clearTimeout(timer);
+	if(!active().length){toast('Turn on a feature or a plan first. Then there is something to check.');return;}
+	const me=++turn;
+	while(checking||busy)await wait(200);
+	if(me!==turn)return;
+	checking=busy=true;
+	const btn=$('#vl-check'),scanBtn=$('#vl-scan'),p=$('#vl-prog'),bar=$('i',p),txt=$('p',p);
+	btn.disabled=scanBtn.disabled=true;
+	p.hidden=false;
+	const halt=()=>{if(me!==turn)throw{stop:1};};
+	let done=0,total=1;
+	const step=(x,n)=>{halt();done+=n||0;bar.style.width=Math.min(98,done/total*100)+'%';if(x)txt.textContent=x;};
+	try{
+		step('Health check: getting ready…');
+		const S=await api('scan',{quick:1}),pages=S.pages.slice(0,2),home=new URL(S.pages[0][1]).origin;
+		const open=problems.filter(x=>x.type==='js'&&x.by===''&&!x.checked&&x.page);
+		[...new Set(open.map(x=>x.page))].slice(0,2).forEach(u=>{if(!pages.some(q=>new URL(q[1]).pathname===u))pages.push([u,home+u]);});
+		let set=active();
+		const issues=[],rows=[],own=new Set(),proof=new Map(),off=[];
+		total=1+pages.length*2*4;
+		let blind=0;
+		for(const [name,url] of pages){
+			const load=(s,phone)=>inspect(withArgs(url,{velocity_scan:S.token,velocity_try:s.join(),velocity_ua:phone?'m':'d',r:Math.random()}),phone);
+			for(const phone of [false,true]){
+				const where=name+(phone?', phone':', desktop');
+				step('Health check: '+where+'…');
+				const [A,B]=await Promise.all([load([],phone),load([],phone)]);
+				step('',2);
+				if(!A||!B||A.stuck||B.stuck){blind++;step('',2);continue;}
+				const test=async s=>worse(A,B,await load(s,phone),s);
+				A.errors.filter(e=>B.errors.includes(e)&&(!/^Could not load /.test(e)||e.includes('//'+location.host+'/'))).forEach(e=>own.add('Script error: '+e));
+				let T=set.length?await load(set,phone):A,found=worse(A,B,T,set);
+				step('',1);
+				if(found.length){
+					// Seen once is not enough. Slow servers and adverts can cause one-time differences.
+					const again=await test(set);
+					found=found.filter(x=>again.some(y=>y.kind===x.kind&&y.msg===x.msg));}
+				let cur=set;
+				for(let round=0;round<3&&found.length;round++){
+					const x=found[0],is=l=>l.some(y=>y.kind===x.kind&&y.msg===x.msg);
+					step('Found something on '+where.toLowerCase()+'. Looking for the feature behind it…');
+					// The same fault on an earlier page already has its answer.
+					const known=issues.find(y=>y.feature&&y.kind===x.kind&&y.text===x.text&&cur.includes(y.feature));
+					let k=known?known.feature:'',next=null,left=k?[]:likely(x.kind,cur);
+					// The usual suspect alone, and everything except it. That settles most cases in one step.
+					for(const s of left.slice(0,2)){
+						halt();
+						const [alone,others]=await Promise.all([test([s]),test(cur.filter(y=>y!==s))]);
+						if(is(alone)||!is(others)){k=s;next=others;break;}
+						left=left.filter(y=>y!==s);}
+					while(!k&&left.length>1){
+						halt();
+						const h=Math.ceil(left.length/2),a=left.slice(0,h),b=left.slice(h),[ra,rb]=await Promise.all([test(a),test(b)]);
+						if(is(ra))left=a;else if(is(rb))left=b;else break;}
+					if(!k&&left.length===1)k=left[0];
+					if(!k){issues.push({...x,feature:'',where,path:new URL(url).pathname});found=found.filter(y=>y!==x);continue;}
+					const rest=cur.filter(y=>y!==k);
+					next=next||await test(rest);
+					// Everything that is gone without this feature was caused by it.
+					found.filter(y=>y===x||!next.some(z=>z.kind===y.kind&&z.msg===y.msg)).forEach(y=>issues.push({...y,feature:k,where,path:new URL(url).pathname}));
+					const bad=found.some(y=>y.level==='problem'&&issues.some(z=>z.feature===k&&z.msg===y.msg&&z.kind===y.kind));
+					found=found.filter(y=>next.some(z=>z.kind===y.kind&&z.msg===y.msg));
+					cur=rest;
+					if(bad&&autofix){off.push(k);set=set.filter(y=>y!==k);T=await load(set,phone)||T;}}
+				step('',1);
+				open.filter(x=>x.page===new URL(url).pathname).forEach(x=>proof.set(x.id,A.errors.concat(B.errors).some(e=>e===x.msg||e.includes(x.msg))?'site':proof.get(x.id)||''));
+				if(T.stuck)continue;
+				// Buttons of a replaced video player are left out.
+				const tally=(a,t)=>{const k=[...a].filter(([k,x])=>x.ok&&(t.has(k)||!set.includes('youtube'))).map(x=>x[0]);return k.filter(x=>t.has(x)&&t.get(x).ok).length+' of '+k.length;};
+				rows.push([where,String(T.errors.filter(e=>!A.errors.includes(e)).length),T.shift===null?'–':A.shift.toFixed(2)+' → '+T.shift.toFixed(2),tally(A.links,T.links),A.controls.size?tally(A.controls,T.controls):'–',T.block===null?'–':Math.round(A.block)+' → '+Math.round(T.block)+' ms']);}}
+		halt();
+		if(off.length){
+			off.forEach(k=>delete on[k]);
+			const r=await api('save',{on,plan:''});
+			on=r.on;plan=r.plan;tested=active();}
+		const notes=[];
+		if(blind===pages.length*2)notes.push('The check could not open your pages. A firewall, maintenance or password plugin may block it.');
+		const r=await api('health',{on:Object.keys(on),issues:issues.map(x=>({...x,fixed:off.includes(x.feature)})),rows,own:[...own],note:notes.join(' '),seen:[...proof].map(([id,by])=>({id,by})),conflicts:S.others.length?[S.others.join(', ')+' is active and does the same job as Velocity.']:[]});
+		result=r.health;
+		problems=r.problems;
+		draw();
+		const n=new Set(issues.filter(x=>x.level==='problem').map(x=>x.kind+x.text)).size;
+		toast(off.length?'Fixed: '+off.map(label).join(', ')+' caused a problem and is now off.':n?'The health check found '+many(n,'problem')+'.':blind===pages.length*2?'The health check could not run.':'Health check finished. No problems found.',!off.length&&(n||blind===pages.length*2));}
+	catch(e){if(!e.stop)toast('The health check stopped. '+(e.message||''),true);}
+	checking=busy=false;
+	btn.disabled=scanBtn.disabled=false;
+	p.hidden=true;}
+
+function drawHealth(){
+	const h=$('#vl-health');
+	h.hidden=!result;
+	if(result){
+		const bad=result.issues.filter(x=>x.level==='problem'&&!x.fixed).length,fixed=result.issues.filter(x=>x.fixed).length,stale=result.on.slice().sort().join()!==Object.keys(on).sort().join();
+		const top=el('div','vl-htop'),blind=!result.rows.length;
+		top.append(el('span','vl-chip is-'+(bad?'problem':blind||result.issues.length>fixed?'care':'safe'),bad?'Problem found':blind?'Not checked':fixed?'Fixed automatically':result.issues.length?'Small differences':'No problems found'),el('b','','Health check'),el('span','vl-when',new Date(result.time*1000).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})+(stale?'. You changed features since then.':'')));
+		h.replaceChildren(top);
+		if(result.note)h.append(el('p','',result.note));
+		const groups={};
+		result.issues.forEach(x=>(groups[x.feature+x.text.replace(/\d+/g,'')]=groups[x.feature+x.text.replace(/\d+/g,'')]||{...x,where:[]}).where.push(x.where));
+		Object.values(groups).forEach(x=>{
+			const d=el('div','vl-issue'),t=el('div');
+			t.append(el('b','',x.feature?label(x.feature)+(x.fixed?' was turned off':''):'Could not be tied to one feature'),el('p','',x.text+' ('+x.where.join('; ')+')'));
+			d.append(t);
+			if(x.feature){
+				const live=!!on[x.feature],b=el('button','vl-btn vl-line2',live?'Turn it off':'Turn it back on');
+				b.type='button';
+				b.addEventListener('click',()=>{
+					if(live)delete on[x.feature];else on[x.feature]=1;
+					draw();
+					save({on,plan:''},label(x.feature)+(live?' is off.':' is on.'));});
+				d.append(b);}
+			h.append(d);});
+		if(result.rows.length){
+			const w=el('details','vl-rules'),s=el('div','vl-scroll'),t=el('table'),r=el('tr');
+			['Page','New errors','Layout shift','Clickable','Menus and buttons respond','Page blocked'].forEach(x=>r.append(el('th','',x)));
+			t.append(r);
+			result.rows.forEach(x=>{const r=el('tr');x.forEach((y,i)=>r.append(el(i?'td':'th','',y)));t.append(r);});
+			s.append(t);
+			w.append(el('summary','','What was checked'),s,el('p','vl-sub','Compared with the same page without Velocity. Layout shift below 0.10 is good. Forms, payments, hover menus and logged-in pages are not tested.'));
+			h.append(w);}
+		if(result.own.length){const w=el('details','vl-rules'),u=el('ul');result.own.forEach(x=>u.append(el('li','',x)));w.append(el('summary','',many(result.own.length,'issue')+' your site also has without Velocity'),u);h.append(w);}}
+	const u=$('#vl-problems'),kind={js:'Script error',php:'Crash',conflict:'Plugin conflict',layout:'Layout',shift:'Layout shift',links:'Links',controls:'Menus and buttons',freeze:'Page freezes',load:'Loading'};
+	$('#vl-clear').hidden=!problems.length;
+	u.replaceChildren(...(problems.length?problems:[null]).map(x=>{
+		const li=el('li','vl-row');
+		if(!x){li.append(el('p','vl-sub',on.watch?'Nothing recorded so far.':'Nothing recorded. Turn on "'+label('watch')+'" to include errors from real visits.'));return li;}
+		const c=el('div','vl-chips');
+		c.append(el('span','vl-chip is-'+(x.fixed?'safe':x.by==='velocity'?'problem':x.by==='site'?'low':'care'),x.fixed?'Fixed automatically':x.by==='velocity'?'Caused by Velocity':x.by==='site'?'Not caused by Velocity':x.checked?'Could not be repeated':'Not checked yet'),el('strong','',(kind[x.type]||'Problem')+(x.feature&&$('[data-f="'+x.feature+'"]')?': '+label(x.feature):'')));
+		li.append(c,el('p','vl-msg',x.msg),el('p','vl-sub',[x.page&&'Page '+x.page,x.file,x.browser,'last seen '+new Date(x.last*1000).toLocaleDateString([],{dateStyle:'medium'})].filter(Boolean).join(' · ')));
+		if(/^https:\/\/github\.com\//.test(x.issue)){const a=el('a','','Open the GitHub issue');a.href=x.issue;a.target='_blank';a.rel='noopener';li.append(a);}
+		return li;}));
+	const g=V.github,f=$('#vl-git');
+	if(document.activeElement===document.body||!f.contains(document.activeElement)){
+		f.repo.value=g.repo;
+		f.all.checked=g.all;
+		f.autofix.checked=autofix;
+		f.token.placeholder=g.fixed?'Set in wp-config.php':g.hasToken?'Saved. Leave empty to keep it.':'github_pat_…';
+		f.token.disabled=f.repo.disabled=g.fixed;}
+	let e=$('.vl-giterr',f);
+	if(!e){e=el('p','vl-giterr');f.append(e);}
+	e.textContent=g.error?'GitHub: '+g.error:g.repo&&g.hasToken?'Connected to '+g.repo+'.':'';
+	e.classList.toggle('is-bad',!!g.error);}
+
+$('#vl-check').addEventListener('click',check);
+$('#vl-clear').addEventListener('click',async()=>{try{problems=(await api('clear')).problems;result=null;draw();}catch(e){toast(e.message,true);}});
+$('#vl-git').addEventListener('submit',async e=>{
+	e.preventDefault();
+	const f=e.target,b=$('button',f);
+	b.disabled=true;
+	try{
+		autofix=f.autofix.checked;
+		await api('save',{autofix});
+		const r=await api('github',{repo:f.repo.value,token:f.token.value,all:f.all.checked});
+		V.github=r.github;
+		problems=r.problems;
+		f.token.value='';
+		f.repo.value=r.github.repo;
+		draw();
+		toast(r.github.error?r.github.error:r.github.repo?'Saved. GitHub is connected.':'Saved.',!!r.github.error);}
+	catch(x){toast(x.message,true);}
+	b.disabled=false;});
+
 $('#vl-scan').addEventListener('click',analyze);
-draw();})();
+draw();
+// Errors from real visits that nobody has looked at yet are checked as soon as the dashboard opens.
+if(problems.some(x=>x.type==='js'&&x.by===''&&!x.checked))checkSoon();})();

@@ -20,6 +20,8 @@ The analysis shows what each feature is worth on your own site and tests whether
 
 If you turn on "Host Google Fonts here", your server downloads the fonts your site already uses from fonts.googleapis.com and fonts.gstatic.com once. If you turn on "Click-to-play YouTube", video thumbnails load from i.ytimg.com.
 
+If you enter a GitHub repository and token, problems are sent to api.github.com as issues in that repository. They contain the site address, page, error text and the versions of WordPress, PHP, theme and plugins. Nothing is sent unless you set this up.
+
 == Changelog ==
 
 = 0.1.0 =

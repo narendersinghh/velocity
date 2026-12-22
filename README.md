@@ -10,7 +10,7 @@ A light, free performance plugin for WordPress. Every feature is included. There
 | CSS and fonts | Minify CSS, remove unused CSS, host Google Fonts locally |
 | JavaScript | Minify, load after the page, delay third-party scripts, remove jQuery Migrate |
 | Images and video | Lazy loading, main image first, missing image sizes, click-to-play YouTube (also for Elementor videos), WebP for new uploads |
-| Navigation and cleanup | Faster next page, remove emoji script, slow down Heartbeat |
+| Navigation and cleanup | Faster next page, remove emoji script, slow down Heartbeat, watch for problems |
 
 Everything is off after activation. Open **Velocity** in the admin menu, click **Analyze my site**, then choose a plan: Safe, Balanced or Maximum.
 
@@ -24,6 +24,21 @@ Everything is off after activation. Open **Velocity** in the admin menu, click *
 ## How the analysis works
 
 It runs in the administrator's browser. It opens the home page and one other page as a logged-out visitor, measures them, then opens them again with each riskier feature switched on and compares script errors and layout at desktop and phone size. Visitors never see these tests. Time savings are estimates for a phone on a slow 4G connection.
+
+## Health check and automatic fixes
+
+After you turn a feature or plan on, Velocity opens your pages with and without it at desktop and phone size and compares script errors, layout, layout shift, clickable links, menus and blocked time. **Check my site** starts it by hand. A difference must show up twice. Velocity then finds the feature behind it and turns it off. You can switch that off under **Automatic fixes and GitHub reports**.
+
+With **Watch for problems** on, script errors from real visits and PHP crashes are listed under **Problems**. New ones are checked when you open the dashboard. Forms, payments, hover menus and logged-in pages are not tested.
+
+## GitHub issues
+
+Enter a repository and a fine-grained token with only the permission "Issues: read and write". Each distinct problem becomes one issue. The same problem on another site becomes a comment. For many sites, set both in `wp-config.php`:
+
+    define('VELOCITY_GITHUB_REPO','owner/name');
+    define('VELOCITY_GITHUB_TOKEN','github_pat_…');
+
+Never put a token in the plugin itself. Anyone who downloads the plugin could read it.
 
 ## If something looks wrong
 

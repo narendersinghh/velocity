@@ -22,7 +22,7 @@ require VELOCITY_DIR.'inc/cache.php';
 /** All settings live in one autoloaded option, so the plugin adds no database query to a page view. */
 function velocity_settings($reload=false){
 	static $s=null;
-	if($s===null||$reload)$s=array_merge(['on'=>[],'preset'=>'','ttl'=>10,'skip_urls'=>'','skip_files'=>'','secret'=>''],(array)get_option('velocity',[]));
+	if($s===null||$reload)$s=array_merge(['on'=>[],'preset'=>'','ttl'=>10,'skip_urls'=>'','skip_files'=>'','secret'=>'','autofix'=>1],(array)get_option('velocity',[]));
 	return $s;}
 
 /** Signed, short-lived token that lets the analyzer load pages as a logged-out visitor. */
@@ -68,14 +68,27 @@ function velocity_buffer($html,$phase){
 			$o=new Velocity_Optimizer(velocity_active());
 			if($scan&&!empty($_GET['velocity_stats'])){if(!headers_sent())header('Content-Type: application/json');return wp_json_encode($o->stats($html));}
 			$out=$o->run($html);
-			if($scan)$out=preg_replace('/<head\b[^>]*>/i','$0<script>window.velocityErrors=[];addEventListener("error",function(e){velocityErrors.push(e.message||"Could not load "+((e.target&&(e.target.src||e.target.href))||"a file"))},true);addEventListener("unhandledrejection",function(e){velocityErrors.push(String(e.reason&&e.reason.message||e.reason))})</script>',$out,1);}
-		catch(\Throwable $e){$out=$html;if(defined('WP_DEBUG')&&WP_DEBUG)error_log('Velocity: '.$e->getMessage());}}
+			if($scan)$js=file_get_contents(VELOCITY_DIR.'assets/probe.min.js');
+			elseif(velocity_on('watch'))$js='window.velocitySeen='.wp_json_encode(rest_url('velocity/v1/seen')).';'.file_get_contents(VELOCITY_DIR.'assets/watch.min.js');
+			// First in the page, so it also sees errors from the very first script.
+			if(!empty($js))$out=preg_replace_callback('/<head\b[^>]*>/i',function($m)use($js){return $m[0].'<script>'.$js.'</script>';},$out,1)??$out;}
+		catch(\Throwable $e){
+			// The visitor still gets the original page.
+			$out=$html;
+			require_once VELOCITY_DIR.'inc/problems.php';
+			velocity_log([['type'=>'php','msg'=>$e->getMessage(),'file'=>$e->getFile().':'.$e->getLine(),'page'=>strtok($_SERVER['REQUEST_URI']??'','?'),'by'=>strpos(wp_normalize_path($e->getFile()),wp_normalize_path(VELOCITY_DIR))===0?'velocity':'site','checked'=>1]]);
+			if(defined('WP_DEBUG')&&WP_DEBUG)error_log('Velocity: '.$e->getMessage());}}
 	if(!$scan&&velocity_on('page_cache')&&$code===200){
 		$why=velocity_store($out);
 		if(!headers_sent())header('X-Velocity: '.($why===''?'MISS':'BYPASS '.$why));}
 	return $out;}
 
 function velocity_boot(){
+	// Costs nothing unless a request crashes.
+	register_shutdown_function(function(){
+		$e=error_get_last();
+		if(!$e||!($e['type']&(E_ERROR|E_PARSE|E_CORE_ERROR|E_COMPILE_ERROR|E_RECOVERABLE_ERROR))||!did_action('init'))return;
+		try{require_once VELOCITY_DIR.'inc/problems.php';velocity_log_fatal($e);}catch(\Throwable $x){return;}});
 	$on=velocity_active();
 	$scan=velocity_scanning();
 	$front=($GLOBALS['pagenow']??'')==='index.php'&&!is_admin()&&PHP_SAPI!=='cli'&&!wp_doing_ajax()&&!wp_doing_cron()&&in_array($_SERVER['REQUEST_METHOD']??'',['GET','HEAD'],true);

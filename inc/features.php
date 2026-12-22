@@ -25,12 +25,13 @@ function velocity_features(){
 			'youtube'=>[__('Click-to-play YouTube','velocity'),__('Shows the thumbnail with a play button. The YouTube player loads only when someone clicks it. Also covers videos added with Elementor.','velocity')],
 			'webp'=>[__('Create WebP for new uploads','velocity'),__('Makes smaller WebP versions of the JPEG images you upload from now on.','velocity')]]],
 		'extra'=>[__('Navigation and cleanup','velocity'),[
+			'watch'=>[__('Watch for problems','velocity'),__('Lists script errors and crashes that real visitors run into. It sends something only when an error happens.','velocity')],
 			'instant'=>[__('Faster next page','velocity'),__('Starts loading a page when a visitor points at its link.','velocity')],
 			'emoji'=>[__('Remove emoji script','velocity'),__('Emojis still work. Browsers have shown them without this script for years.','velocity')],
 			'heartbeat'=>[__('Slow down Heartbeat','velocity'),__('The WordPress editor checks in with your server every 10 seconds. This makes it once a minute.','velocity')]]]];}
 
 function velocity_plans(){
-	$safe=['page_cache','warm','browser_cache','minify_css','lazy','lcp','emoji','heartbeat'];
+	$safe=['page_cache','warm','browser_cache','minify_css','lazy','lcp','emoji','heartbeat','watch'];
 	$balanced=array_merge($safe,['minify_js','defer_js','delay_js','dimensions','youtube','google_fonts','instant','webp']);
 	return [
 		'safe'=>[__('Safe','velocity'),__('Caching and light cleanup. Works on practically any site.','velocity'),$safe],
