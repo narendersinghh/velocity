@@ -4,7 +4,7 @@ Tags: cache, performance, minify, lazy load, page speed
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.0
+Stable tag: 0.2.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,6 +27,9 @@ If you agree to send anonymous problem reports, they go to velocity-reports.asse
 When WordPress checks for plugin updates, Velocity asks github.com for its latest release. No information about your site is included.
 
 == Changelog ==
+
+= 0.2.1 =
+* More space between the items of the dashboard menu. On low screens the menu scrolls on its own, so every item can be reached.
 
 = 0.2.0 =
 * New dashboard: centered, with categories, a search for features and one clear action on every screen.

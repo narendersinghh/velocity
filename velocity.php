@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Velocity
  * Description: Lightweight, free performance plugin. Page caching, CSS and JavaScript optimization, smart image loading and a site analyzer that tells you what each option is worth before you turn it on.
- * Version: 0.2.0
+ * Version: 0.2.1
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Velocity Team
@@ -12,7 +12,7 @@
  * Text Domain: velocity
  */
 defined('ABSPATH')||exit;
-define('VELOCITY_VER','0.2.0');
+define('VELOCITY_VER','0.2.1');
 define('VELOCITY_REPO','narendersinghh/velocity');
 // Not "velocity", which can belong to another plugin on WordPress.org.
 define('VELOCITY_SLUG','velocity-digitalnil');
