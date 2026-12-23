@@ -27,5 +27,18 @@ $ask=function($uri,$server=[],$cookies=[]){
 	return $f??$why;};
 $is('cache: a visitor',$ask('/a/?utm_source=x'),'/pages/x.test/a/index.html');
 foreach(['logged in'=>['cookie','/a/',[],['wordpress_logged_in_1'=>'u']],'password in the request'=>['auth','/a/',['HTTP_AUTHORIZATION'=>'Bearer x']],'password from the server'=>['auth','/a/',['PHP_AUTH_USER'=>'u']],'form'=>['method','/a/',['REQUEST_METHOD'=>'POST']],'other host'=>['host','/a/',['HTTP_HOST'=>'evil.test']],'query'=>['query','/a/?b=1'],'folder above'=>['path','/../a/'],'hidden slash'=>['path','/a%2f..%2fb/'],'odd cookie value'=>['cookie','/a/',[],['money'=>'../x']]] as $n=>$x)$is('cache: not for '.$n,$ask($x[1],$x[2]??[],$x[3]??[]),$x[0]);
+preg_match('/^const VELOCITY_OPT=.*?\];$/ms',file_get_contents(__DIR__.'/../velocity.php'),$m);
+eval($m[0]);
+function __($t){return $t;}
+function wp_check_invalid_utf8($t){return $t;}
+function wp_strip_all_tags($t){return trim(strip_tags($t));}
+if(!function_exists('velocity_lines')){function velocity_lines($t){return array_values(array_filter(array_map('trim',explode("\n",(string)$t)),'strlen'));}}
+require __DIR__.'/../inc/features.php';
+$is('options: every one has a control and the other way round',array_map('array_keys',velocity_options()),array_map('array_keys',VELOCITY_OPT));
+$wrong=[];
+foreach(VELOCITY_OPT as $f=>$l)foreach($l as $k=>$d)if(velocity_option_clean($f,$k,$d)!==$d)$wrong[]="$f.$k";
+$is('options: every default is allowed',$wrong,[]);
+foreach([['webp','quality',9999,100],['webp','quality','7',40],['webp','max_w','abc',2560],['webp','urls','evil','keep'],['webp','urls',['change'],'keep'],['page_cache','skip',"<b>/a/</b>\n\n /b/* \n/b/*","/a/\n/b/*"],['page_cache','skip',['x'],''],['lazy','iframes','',0]] as list($f,$k,$v,$want))$is("options: $f.$k ".json_encode($v),velocity_option_clean($f,$k,$v),$want);
+foreach(velocity_modes() as $k=>$x)$is("mode $k: only features that exist",array_values(array_diff($x[2],array_keys(array_merge(...array_values(array_column(velocity_features(),1)))))),[]);
 echo $bad?"$bad failed\n":"all passed\n";
 exit($bad?1:0);

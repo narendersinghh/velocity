@@ -49,6 +49,8 @@ function velocity_waiting(){
 function velocity_updated(){
 	$s=velocity_settings(true);
 	$s['ver']=VELOCITY_VER;
+	// Reports to a repository of your own were removed in 0.2, together with the saved token.
+	delete_option('velocity_github');
 	update_option('velocity',$s,true);
 	velocity_settings(true);
 	require_once VELOCITY_DIR.'inc/setup.php';

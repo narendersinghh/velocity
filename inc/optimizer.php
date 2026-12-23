@@ -4,13 +4,20 @@ defined('ABSPATH')||exit;
 require_once VELOCITY_DIR.'inc/minify.php';
 
 class Velocity_Optimizer{
-	private $on;private $skip;private $dir;private $url;private $roots;private $imgs=0;private $hero=false;private $deferred=false;private $delayed=false;private $css=[];private $js=[];private $inline='';private $fonts=[];private $stats=null;private $base;
+	private $on;private $skip;private $opt=[];private $keep=[];private $dir;private $url;private $roots;private $imgs=0;private $hero=false;private $deferred=false;private $delayed=false;private $css=[];private $js=[];private $inline='';private $fonts=[];private $stats=null;private $base;
 	/** Third-party tools that visitors do not need in the first seconds. */
 	const THIRD=['googletagmanager.com'=>'Google Tag Manager','google-analytics.com'=>'Google Analytics','connect.facebook.net'=>'Meta Pixel','fbq('=>'Meta Pixel','static.hotjar.com'=>'Hotjar','hj('=>'Hotjar','clarity.ms'=>'Microsoft Clarity','analytics.tiktok.com'=>'TikTok Pixel','ttq.'=>'TikTok Pixel','snap.licdn.com'=>'LinkedIn Insight','_linkedin_partner_id'=>'LinkedIn Insight','sc-static.net'=>'Snapchat Pixel','pintrk('=>'Pinterest','s.pinimg.com'=>'Pinterest','static.ads-twitter.com'=>'X Pixel','platform.twitter.com'=>'X embeds','bat.bing.com'=>'Microsoft Ads','googlesyndication.com'=>'Google Ads','adsbygoogle'=>'Google Ads','googleadservices.com'=>'Google Ads','widget.intercom.io'=>'Intercom','Intercom('=>'Intercom','embed.tawk.to'=>'Tawk.to','Tawk_API'=>'Tawk.to','client.crisp.chat'=>'Crisp','$crisp'=>'Crisp','js.driftt.com'=>'Drift','js.hs-scripts.com'=>'HubSpot','js.hs-analytics.net'=>'HubSpot','static.zdassets.com'=>'Zendesk','cdn.livechatinc.com'=>'LiveChat','code.tidio.co'=>'Tidio','static.klaviyo.com'=>'Klaviyo','mc.yandex.ru'=>'Yandex Metrica','cdn.segment.com'=>'Segment','fullstory.com'=>'FullStory','cdn.mouseflow.com'=>'Mouseflow','cdn.onesignal.com'=>'OneSignal','disqus.com/embed'=>'Disqus','static.addtoany.com'=>'AddToAny','platform-api.sharethis.com'=>'ShareThis','salesiq.zoho'=>'Zoho SalesIQ','$zoho'=>'Zoho SalesIQ','wati.io'=>'WATI'];
 
 	public function __construct($on){
 		$this->on=$on;
-		$this->skip=apply_filters('velocity_skip_files',velocity_lines('skip_files'));
+		$this->skip=apply_filters('velocity_skip_files',velocity_lines(velocity_settings()['skip_files']));
+		foreach(VELOCITY_OPT as $f=>$x){
+			$o=velocity_opt($f);
+			foreach(['skip','keep','add','pick'] as $k)if(isset($o[$k]))$o[$k]=velocity_lines($o[$k]);
+			$this->opt[$f]=$o;}
+		$this->keep=$this->opt['unused_css']['keep'];
+		// The health check tries an exclusion before it suggests one.
+		if(velocity_scanning()&&!empty($_GET['velocity_fix'])&&is_string($_GET['velocity_fix'])){$x=velocity_lines(wp_unslash($_GET['velocity_fix']));$this->skip=array_merge($this->skip,$x);$this->keep=array_merge($this->keep,$x);}
 		$this->dir=VELOCITY_CACHE.'/min';
 		$this->url=content_url('cache/velocity/min');
 		$this->base=preg_replace('#^https?:#','',home_url('/'));
@@ -19,9 +26,12 @@ class Velocity_Optimizer{
 
 	private function on($f){return !empty($this->on[$f]);}
 
-	private function skipped($tag){
-		foreach($this->skip as $s)if(stripos($tag,$s)!==false)return true;
+	private static function has($tag,$list){
+		foreach($list as $s)if(stripos($tag,$s)!==false)return true;
 		return false;}
+
+	/** Left alone for every feature, or only for the one that is named. */
+	private function skipped($tag,$f=''){return self::has($tag,$f===''?$this->skip:$this->opt[$f]['skip']);}
 
 	/** Finds the file on disk behind a local address. */
 	private function path($url,$ext){
@@ -55,7 +65,7 @@ class Velocity_Optimizer{
 		if($out===null)return $html;
 		if($this->css)$out=$this->used_css($html,$out);
 		$foot='';
-		if($this->delayed||$this->css)$foot='<script id="velocity-js">'.file_get_contents(VELOCITY_DIR.'assets/delay.min.js').'</script>';
+		if($this->delayed||($this->css&&$this->opt['unused_css']['full']!=='never'))$foot='<script id="velocity-js" data-wait="'.(int)$this->opt['delay_js']['wait'].'"'.($this->opt['unused_css']['full']==='load'?' data-full':'').'>'.file_get_contents(VELOCITY_DIR.'assets/delay.min.js').'</script>';
 		if($foot!==''&&($at=strripos($out,'</body>'))!==false)$out=substr_replace($out,$foot,$at,0);elseif($foot!=='')$out.=$foot;
 		if($this->fonts){
 			require_once VELOCITY_DIR.'inc/fonts.php';
@@ -66,7 +76,7 @@ class Velocity_Optimizer{
 		$t=$m[0];
 		switch(strtolower($m[1]??'')){
 			case 'script':return $this->script($t);
-			case 'style':return $this->on('minify_css')&&!$this->skipped($t)?preg_replace_callback('#^(<style\b[^>]*>)(.*)(</style\s*>)$#is',function($x){return $x[1].(velocity_minify_css($x[2])??$x[2]).$x[3];},$t)??$t:$t;
+			case 'style':return $this->on('minify_css')&&$this->opt['minify_css']['inline']&&!$this->skipped($t)&&!$this->skipped($t,'minify_css')?preg_replace_callback('#^(<style\b[^>]*>)(.*)(</style\s*>)$#is',function($x){return $x[1].(velocity_minify_css($x[2])??$x[2]).$x[3];},$t)??$t:$t;
 			case '':break;
 			default:return $t;}
 		if($t[1]==='!'||$this->skipped($t))return $t;
@@ -90,7 +100,7 @@ class Velocity_Optimizer{
 		$path=$this->path($href,'css');
 		if(!$path)return $t;
 		$src=strtok($href,'?#');
-		if($this->on('unused_css')){
+		if($this->on('unused_css')&&!$this->skipped($t,'unused_css')){
 			require_once VELOCITY_DIR.'inc/css.php';
 			$f=$this->cached($path,'json','tree'.$src,function($c)use($src){
 				$c=velocity_minify_css(velocity_rebase_css($c,$src));
@@ -102,7 +112,7 @@ class Velocity_Optimizer{
 			if(is_array($tree)){
 				$this->css[]=['tree'=>$tree,'tag'=>$t,'href'=>$href,'media'=>(string)$p->get_attribute('media'),'id'=>(string)$p->get_attribute('id')];
 				return "\x02velocity-css-".(count($this->css)-1)."\x03";}}
-		if($this->on('minify_css')&&substr($path,-8)!=='.min.css'){
+		if($this->on('minify_css')&&!$this->skipped($t,'minify_css')&&substr($path,-8)!=='.min.css'){
 			$f=$this->cached($path,'css',$src,function($c)use($src){return velocity_minify_css(velocity_rebase_css($c,$src));});
 			if($f){$p->set_attribute('href',$this->url.'/'.basename($f));return $p->get_updated_html();}}
 		return $t;}
@@ -114,14 +124,15 @@ class Velocity_Optimizer{
 			$w=$f?json_decode((string)file_get_contents($f),true):null;
 			if(is_array($w)){$words+=$w[0];$prefix+=$w[1];}}
 		$w=velocity_js_words($this->inline);
-		$c=new Velocity_Css(velocity_page_tokens($html),$words+$w[0],$prefix+$w[1]);
+		$c=new Velocity_Css(velocity_page_tokens($html),$words+$w[0],$prefix+$w[1],$this->keep);
+		$full=$this->opt['unused_css']['full']!=='never';
 		$text=$html;
 		foreach($this->css as $i=>$x){$this->css[$i]['tree']=$c->filter($x['tree']);$text.=Velocity_Css::text($this->css[$i]['tree']);}
 		$r=[];
 		foreach($this->css as $i=>$x){
 			$css=Velocity_Css::write($x['tree'],$text);
-			// The full file follows on the first interaction, in the same place, as a safety net.
-			$r["\x02velocity-css-$i\x03"]='<style'.($x['id']!==''?' id="'.esc_attr($x['id']).'"':'').($x['media']!==''&&$x['media']!=='all'?' media="'.esc_attr($x['media']).'"':'').' data-velocity-css="'.esc_url($x['href']).'">'.$css.'</style>';
+			// The full file follows later, in the same place, as a safety net.
+			$r["\x02velocity-css-$i\x03"]='<style'.($x['id']!==''?' id="'.esc_attr($x['id']).'"':'').($x['media']!==''&&$x['media']!=='all'?' media="'.esc_attr($x['media']).'"':'').($full?' data-velocity-css="'.esc_url($x['href']).'"':'').'>'.$css.'</style>';
 			if($this->stats!==null)$this->stats['used']=($this->stats['used']??'').$css;}
 		return strtr($out,$r);}
 
@@ -129,6 +140,7 @@ class Velocity_Optimizer{
 	private function third($t){
 		if(strpos($t,'document.write')!==false)return '';
 		$src=preg_match('/^<script\b[^>]*\ssrc\s*=/i',$t);
+		foreach($this->opt['delay_js']['add'] as $x)if(stripos($t,$x)!==false)return $x;
 		foreach(self::THIRD as $k=>$n)if(strpos($t,$k)!==false){
 			// Small setup snippets such as gtag() must exist early, because other scripts call them.
 			if(!$src&&strpos($t,'createElement')===false&&$k!=='fbq('&&$k!=='adsbygoogle')continue;
@@ -144,7 +156,7 @@ class Velocity_Optimizer{
 		if(!$js)return $t;
 		$src=(string)$p->get_attribute('src');
 		if($this->skipped($t))return $t;
-		if($this->on('delay_js')&&$this->third($t)!==''){
+		if($this->on('delay_js')&&!$this->skipped($t,'delay_js')&&$this->third($t)!==''){
 			$this->delayed=true;
 			$p->set_attribute('type','text/velocity');
 			if($src!==''){$p->set_attribute('data-src',$src);$p->remove_attribute('src');}
@@ -152,19 +164,24 @@ class Velocity_Optimizer{
 		$async=$p->get_attribute('async')!==null;
 		$defer=$p->get_attribute('defer')!==null;
 		$edit=false;
+		$wait=$this->on('defer_js')&&!$this->skipped($t,'defer_js')&&!($this->opt['defer_js']['jquery']&&$src!==''&&preg_match('#/jquery(?:-migrate)?(?:[.-][\d.]+)?(?:\.min|\.slim)*\.js#i',$src));
 		if($src!==''){
 			$path=$this->path($src,'js');
 			if($path){
 				$this->js[]=$path;
-				if($this->on('minify_js')&&!preg_match('/[.-]min\.js$/',$path)){
+				if($this->on('minify_js')&&!$this->skipped($t,'minify_js')&&!preg_match('/[.-]min\.js$/',$path)){
 					$f=$this->cached($path,'js','m',function($c){return self::movable($c)?velocity_minify_js($c):null;});
-					if($f){$p->set_attribute('src',$this->url.'/'.basename($f));$edit=true;}}}
-			if($this->on('defer_js')&&!$async&&!$defer){$p->set_attribute('defer',true);$edit=true;}
-			if($this->on('defer_js')&&!$async)$this->deferred=true;
+					if($f){
+						$p->set_attribute('src',$this->url.'/'.basename($f));
+						// Lets the health check name the real file behind an error.
+						if(velocity_scanning())$p->set_attribute('data-velocity-from',$src);
+						$edit=true;}}}
+			if($wait&&!$async&&!$defer){$p->set_attribute('defer',true);$edit=true;}
+			if($wait&&!$async)$this->deferred=true;
 			return $edit?$p->get_updated_html():$t;}
 		$this->inline.=$m[2]."\n";
 		// Inline code after a deferred file must wait its turn too, so the original order is kept exactly.
-		if($this->on('defer_js')&&$this->deferred&&trim($m[2])!==''&&strpos($m[2],'document.write')===false&&strpos($m[2],'currentScript')===false){
+		if($wait&&$this->deferred&&trim($m[2])!==''&&strpos($m[2],'document.write')===false&&strpos($m[2],'currentScript')===false){
 			// Written by hand, because the HTML API removes data: addresses.
 			return '<script defer src="data:text/javascript;charset=utf-8;base64,'.base64_encode($m[2]).'"'.substr($m[1],7).'</script>';}
 		return $t;}
@@ -179,7 +196,7 @@ class Velocity_Optimizer{
 		$cls=(string)$p->get_attribute('class');
 		$src=(string)$p->get_attribute('src');
 		$w=$p->get_attribute('width');$h=$p->get_attribute('height');
-		if($this->on('dimensions')&&$w===null&&$h===null&&$src!==''&&!preg_match('/\bstyle\s*=\s*["\'](?:[^"\']*[;\s])?(?:width|height)\s*:/i',$t)&&($path=$this->path($src,'jpe?g|png|gif|webp|avif'))&&($s=@getimagesize($path))&&$s[0]&&$s[1]){
+		if($this->on('dimensions')&&!$this->skipped($t,'dimensions')&&$w===null&&$h===null&&$src!==''&&!preg_match('/\bstyle\s*=\s*["\'](?:[^"\']*[;\s])?(?:width|height)\s*:/i',$t)&&($path=$this->path($src,'jpe?g|png|gif|webp|avif'))&&($s=@getimagesize($path))&&$s[0]&&$s[1]){
 			$p->set_attribute('width',(string)$s[0]);
 			$p->set_attribute('height',(string)$s[1]);
 			$w=$s[0];
@@ -187,14 +204,16 @@ class Velocity_Optimizer{
 		$manual=preg_match('/skip-lazy|no-lazy|lazyload/i',$t);
 		$high=strtolower((string)$p->get_attribute('fetchpriority'))==='high';
 		if($high)$this->hero=true;
-		$first=!$this->hero&&!$manual&&$this->imgs<=6&&($w===null||(int)$w>=300)&&!preg_match('/logo|icon|avatar|emoji/i',$cls.' '.$src)&&strpos($src,'data:')!==0;
+		$o=$this->opt['lcp'];
+		if($o['pick'])$first=!$this->hero&&self::has($t,$o['pick']);
+		else $first=!$this->hero&&!$manual&&$this->imgs<=6&&($w===null||(int)$w>=$o['min'])&&!self::has($t,$o['skip'])&&!preg_match('/logo|icon|avatar|emoji/i',$cls.' '.$src)&&strpos($src,'data:')!==0;
 		if($first&&$this->on('lcp')){
 			$this->hero=true;
 			$p->set_attribute('fetchpriority','high');
 			$p->remove_attribute('loading');
 			if($this->stats!==null)$this->stats['lcp']=$src;
 			return $p->get_updated_html();}
-		if($this->on('lazy')&&!$manual&&!$high&&!$first&&$this->imgs>3&&$p->get_attribute('loading')===null){
+		if($this->on('lazy')&&!$manual&&!$high&&!$first&&$this->imgs>$this->opt['lazy']['first']&&!$this->skipped($t,'lazy')&&$p->get_attribute('loading')===null){
 			$p->set_attribute('loading','lazy');
 			if($p->get_attribute('decoding')===null)$p->set_attribute('decoding','async');
 			if($this->stats!==null)$this->stats['lazy']++;}
@@ -212,10 +231,11 @@ class Velocity_Optimizer{
 		$play=esc_url(preg_replace('#^(?:https?:)?//#','https://',$url).(strpos($url,'?')===false?'?':'&').'autoplay=1');
 		$thumb='https://i.ytimg.com/vi/'.$id.'/';
 		// Large players switch to the sharp thumbnail. YouTube sends a 120 pixel image when it has none.
-		$big=$img===''?' onload="if(innerWidth>480&&!this.b){var t=this,i=t.b=new Image;i.onload=function(){if(i.naturalWidth>120)t.src=i.src};i.src=\''.$thumb.'maxresdefault.jpg\'}"':'';
+		$big=$img===''&&$this->opt['youtube']['sharp']?' onload="if(innerWidth>480&&!this.b){var t=this,i=t.b=new Image;i.onload=function(){if(i.naturalWidth>120)t.src=i.src};i.src=\''.$thumb.'maxresdefault.jpg\'}"':'';
 		return '<!doctype html><style>*{margin:0}a{position:fixed;inset:0;display:block;background:#000}img{width:100%;height:100%;object-fit:cover}b{position:absolute;top:50%;left:50%;width:68px;height:48px;margin:-24px 0 0 -34px;border-radius:12px;background:#212121cc}a:hover b,a:focus b{background:#f00}b:after{content:"";position:absolute;top:14px;left:27px;border:solid transparent;border-width:10px 0 10px 17px;border-left-color:#fff}</style><a href="'.$play.'" referrerpolicy="strict-origin-when-cross-origin" aria-label="'.esc_attr($title!==''?$title:__('Play video','velocity')).'"><img src="'.esc_url($img!==''?$img:$thumb.'hqdefault.jpg').'" alt=""'.$big.'><b></b></a>';}
 
 	private function player($id,$args,$style,$title='',$img='',$host='www.youtube.com'){
+		if($this->opt['youtube']['nocookie'])$host='www.youtube-nocookie.com';
 		$args=array_filter($args,function($v){return $v!==null&&$v!=='';});
 		$u='https://'.$host.'/embed/'.$id.'?'.http_build_query($args+['playsinline'=>1],'','&');
 		return '<iframe src="'.esc_url($u).'" srcdoc="'.htmlspecialchars($this->poster($id,$u,$title,$img),ENT_QUOTES).'" title="'.esc_attr($title!==''?$title:__('YouTube video','velocity')).'" allow="'.self::ALLOW.'" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="'.$style.'"></iframe>';}
@@ -223,7 +243,7 @@ class Velocity_Optimizer{
 	/** Videos that page builders create with JavaScript. Their empty box gets the thumbnail, and their script is told to skip it. */
 	private function videos($html){
 		if(strpos($html,'video/youtube')!==false)$html=preg_replace_callback('#<video\b((?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+)>(?:(?!</video).)*+</video>#is',function($m){
-			if(strpos($m[0],'video/youtube')===false||$this->skipped($m[0])||!preg_match('/\ssrc\s*=\s*["\']([^"\']*youtu[^"\']*)/i',$m[0],$s)||!($id=self::youtube_id(html_entity_decode($s[1]))))return $m[0];
+			if(strpos($m[0],'video/youtube')===false||$this->skipped($m[0])||$this->skipped($m[0],'youtube')||!preg_match('/\ssrc\s*=\s*["\']([^"\']*youtu[^"\']*)/i',$m[0],$s)||!($id=self::youtube_id(html_entity_decode($s[1]))))return $m[0];
 			$p=new WP_HTML_Tag_Processor($m[0]);
 			if(!$p->next_tag()||$p->get_attribute('autoplay')!==null)return $m[0];
 			$w=(int)$p->get_attribute('width')?:16;$h=(int)$p->get_attribute('height')?:9;
@@ -234,7 +254,7 @@ class Velocity_Optimizer{
 			$at=strrpos(substr($html,0,$x[1]),'<div');
 			if($at===false||!preg_match('#\G<div\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>#i',$html,$m,0,$at))continue;
 			$tag=$m[0];$end=$at+strlen($tag);
-			if($end<$x[1]||$this->skipped($tag))continue;
+			if($end<$x[1]||$this->skipped($tag)||$this->skipped($tag,'youtube'))continue;
 			$p=new WP_HTML_Tag_Processor($tag);
 			$p->next_tag();
 			$s=json_decode((string)$p->get_attribute('data-settings'),true);
@@ -270,11 +290,14 @@ class Velocity_Optimizer{
 		$src=(string)$p->get_attribute('src');
 		// Lazy-load plugins keep the real address in data-src.
 		$real=$src===''||strpos($src,'about:')===0||strpos($src,'data:')===0?(string)($p->get_attribute('data-src')??$p->get_attribute('data-lazy-src')):$src;
-		if($this->on('youtube')&&$p->get_attribute('srcdoc')===null&&($id=self::youtube_id($real))&&strpos($real,'/embed/')&&!preg_match('/[?&;]autoplay=1/',$real)){
+		if($this->on('youtube')&&!$this->skipped($t,'youtube')&&$p->get_attribute('srcdoc')===null&&($id=self::youtube_id($real))&&strpos($real,'/embed/')&&!preg_match('/[?&;]autoplay=1/',$real)){
+			if($this->opt['youtube']['nocookie']&&stripos($real,'nocookie')===false){
+				$real=preg_replace('#//(?:www\.)?youtube\.com/#i','//www.youtube-nocookie.com/',$real);
+				if($src!=='')$p->set_attribute('src',$src=$real);}
 			$p->set_attribute('srcdoc',$this->poster($id,$real,(string)$p->get_attribute('title')));
 			$p->set_attribute('allow',self::ALLOW);
 			if($p->get_attribute('referrerpolicy')===null)$p->set_attribute('referrerpolicy','strict-origin-when-cross-origin');}
-		if($this->on('lazy')&&$p->get_attribute('loading')===null&&$src!==''&&strpos($src,'about:')!==0){
+		if($this->on('lazy')&&$this->opt['lazy']['iframes']&&!$this->skipped($t,'lazy')&&$p->get_attribute('loading')===null&&$src!==''&&strpos($src,'about:')!==0){
 			$p->set_attribute('loading','lazy');
 			if($this->stats!==null)$this->stats['iframes']++;}
 		return substr($p->get_updated_html(),0,-9);}

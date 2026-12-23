@@ -89,8 +89,9 @@ function velocity_js_words($js){
 	return [$w,$p];}
 
 class Velocity_Css{
-	private $page;private $words;private $prefix;private $memo=[];
-	public function __construct($page,$words,$prefix){
+	private $page;private $words;private $prefix;private $keep;private $memo=[];
+	public function __construct($page,$words,$prefix,$keep=[]){
+		$this->keep=$keep;
 		$this->page=$page;$this->words=$words;
 		$this->prefix=$prefix?'~^(?:'.implode('|',array_map(function($p){return preg_quote($p,'~');},array_keys($prefix))).')~':'';}
 	private function has($t){
@@ -100,6 +101,10 @@ class Velocity_Css{
 			$n=substr($t,1);
 			$r=isset($this->words[$n])||($this->prefix!==''&&preg_match($this->prefix,$n));}
 		return $this->memo[$t]=(bool)$r;}
+	/** Parts of selectors the owner wants to keep. */
+	private function kept($css){
+		foreach($this->keep as $k)if(strpos(strtok($css,'{'),$k)!==false)return true;
+		return false;}
 	private function used($needs){
 		if($needs===null)return true;
 		foreach($needs as $n){
@@ -111,7 +116,7 @@ class Velocity_Css{
 	public function filter($tree){
 		$o=[];
 		foreach($tree as $n){
-			if($n[0]==='r'){if($this->used($n[2]))$o[]=['x',$n[1]];}
+			if($n[0]==='r'){if($this->used($n[2])||($this->keep&&$this->kept($n[1])))$o[]=['x',$n[1]];}
 			elseif($n[0]==='g'){$k=$this->filter($n[2]);if($k)$o[]=['g',$n[1],$k];}
 			else $o[]=$n;}
 		return $o;}

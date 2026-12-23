@@ -5,11 +5,26 @@ A small Cloudflare Worker with a D1 database. Websites that agreed to it send an
 ## What it does
 
 - `POST /report` takes a report of at most 16 KB with up to 10 problems. `GET /` says what this address is. Nothing can be read from outside.
-- A problem that a health check proved gets an issue right away. Any other problem, and every plugin conflict, needs 3 websites in 3 different networks first.
+- Only real faults that somebody can fix are kept (see below). Each gets an issue right away. Everything else gets the same answer (202) and leaves nothing in the database.
+- An issue has the label `conflict` when the file belongs to another plugin or a theme, otherwise `bug`. All have `velocity-report`.
 - At most 10 new issues a day. The rest wait for the next day.
-- An issue gets fresh numbers at 2, 5, 10, 25, 50, 100 ... websites, when the problem is proven, and when a newer Velocity version has it too.
-- A closed issue opens again only when a newer Velocity version still has the problem (proven, or seen in 2 networks). A deleted issue stays deleted.
+- An issue gets fresh numbers at 2, 5, 10, 25, 50, 100 ... websites, and when a newer Velocity version has the problem too. Nobody gets a comment for that.
+- A closed issue opens again only when a newer Velocity version still has the problem, with the short comment "Still happening in X." A deleted issue stays deleted.
 - If GitHub does not work or the token is missing, reports wait. The Worker tries again with later reports, after a pause of at least 30 minutes.
+
+## What counts as real
+
+- A PHP crash in a file of Velocity itself.
+- A script error, or a fault in layout, links, menus, layout shift or loading, that a health check proved to come from one feature, with the file, style or element behind it. For script errors "Inline script" is enough.
+
+Thrown away, also when version 0.1.0 of the plugin still sends it:
+
+- Errors from visitors that no health check has proven.
+- "Another plugin is active" notes, page freeze measurements and PHP warnings.
+- Faults without a feature or without a file, style or element.
+- Script errors that no code change can fix: only a failed connection ("Failed to fetch", "Load failed", "NetworkError"), stopped requests, browser extensions, sound that may not start before a click, "ResizeObserver loop", files of other websites that did not load, and messages without content ("Script error.", "[object Object]").
+
+The rule is the function `real()` in `worker.js`. It also stops older rows of the database that still wait.
 
 ## What it stores
 
@@ -26,7 +41,7 @@ Everything in an issue is public.
 - 500 stored reports a day for each network. After that the answer is 429.
 - Text from outside only appears in code blocks, without mentions, links or hidden characters.
 
-Somebody with several networks can still send false "proven" problems and use up the 10 issues of a day. To throw away everything that waits:
+Whether a fault is proven is only what the sender says. Somebody with several networks can still send false ones and use up the 10 issues of a day. To throw away everything that waits:
 
 ```
 npx wrangler d1 execute velocity-reports --remote --command "UPDATE problems SET todo=0 WHERE issue=0"

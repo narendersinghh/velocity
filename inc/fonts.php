@@ -2,7 +2,9 @@
 /** Copies Google Fonts to this site. The download happens after the page is sent, so nobody waits for it. */
 defined('ABSPATH')||exit;
 
-function velocity_fonts_file($href){return VELOCITY_CACHE.'/fonts/'.md5(html_entity_decode($href)).'.css';}
+function velocity_fonts_file($href){
+	$d=velocity_opt('google_fonts')['display'];
+	return VELOCITY_CACHE.'/fonts/'.md5(html_entity_decode($href).($d==='auto'?'':$d)).'.css';}
 
 /** Address of the local copy, or null when it does not exist yet. */
 function velocity_fonts_url($href){return is_file(velocity_fonts_file($href))?content_url('cache/velocity/fonts/'.basename(velocity_fonts_file($href))):null;}
@@ -25,7 +27,9 @@ function velocity_fonts_fetch($href){
 	@touch($fail);
 	$u=html_entity_decode($href);
 	if(strpos($u,'//')===0)$u='https:'.$u;
-	if(strpos($u,'display=')===false)$u.=(strpos($u,'?')===false?'?':'&').'display=swap';
+	$d=velocity_opt('google_fonts')['display'];
+	if($d!=='auto')$u=preg_replace('/([?&])display=\w+&?/','$1',$u);
+	if(strpos($u,'display=')===false)$u.=(strpos($u,'?')===false?'?':'&').'display='.($d==='auto'?'swap':$d);
 	// Asking as a current browser returns the small woff2 format.
 	$r=wp_remote_get($u,['timeout'=>8,'user-agent'=>'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36']);
 	if(is_wp_error($r)||wp_remote_retrieve_response_code($r)!==200)return false;

@@ -1,6 +1,6 @@
 /* Starts delayed scripts and loads the full stylesheets on the first interaction. */
 (function(){
-var spot,d=document,ran=false,styled=false,events=['pointerdown','touchstart','keydown','mousemove','wheel','scroll'];
+var spot,d=document,o=d.currentScript?d.currentScript.dataset:{},wait=+(o.wait||8),ran=false,styled=false,events=['pointerdown','touchstart','keydown','mousemove','wheel','scroll'];
 function css(){
 	if(styled)return;
 	styled=true;
@@ -37,5 +37,7 @@ function go(e){
 	css();
 	js();}
 events.forEach(function(e){addEventListener(e,go,{passive:true});});
-addEventListener('load',function(){setTimeout(js,8000);});
+addEventListener('load',function(){
+	if(wait)setTimeout(js,wait*1000);
+	if('full' in o)setTimeout(css,50);});
 window.velocityRun=js;})();

@@ -6,9 +6,11 @@ function velocity_config($reload=false){
 	static $c=null;
 	if($c!==null&&!$reload)return $c;
 	$s=velocity_settings();
+	$o=velocity_opt('page_cache');
 	$home=wp_parse_url(home_url('/'));
 	$skip=[];
-	foreach(velocity_lines('skip_urls') as $l)$skip[]=str_replace('\*','.*',preg_quote(velocity_path('/'.ltrim((string)preg_replace('#^https?://[^/]+#i','',$l),'/'))??$l,'#'));
+	foreach(velocity_lines($o['skip']) as $l)$skip[]=str_replace('\*','.*',preg_quote(velocity_path('/'.ltrim((string)preg_replace('#^https?://[^/]+#i','',$l),'/'))??$l,'#'));
+	$names=function($l){return array_map(function($x){return str_replace('\*','.*',preg_quote($x,'/'));},velocity_lines($l));};
 	return $c=[
 		'dir'=>VELOCITY_CACHE,
 		'host'=>strtolower($home['host'].(isset($home['port'])?':'.$home['port']:'')),
@@ -16,12 +18,14 @@ function velocity_config($reload=false){
 		'base'=>$home['path']??'/',
 		'slash'=>substr((string)get_option('permalink_structure'),-1)==='/',
 		'charset'=>get_option('blog_charset')?:'UTF-8',
-		'ttl'=>max(1,(int)$s['ttl'])*3600,
+		'ttl'=>max(1,(int)$o['life'])*3600,
+		'stale'=>(bool)$o['stale'],
 		'mobile'=>!empty($s['on']['mobile_cache']),
+		'tablets'=>(bool)velocity_opt('mobile_cache')['tablets'],
 		'key'=>hash('sha256','refresh'.$s['secret']),
 		'skip'=>$skip?'#^(?:'.implode('|',$skip).')/?$#i':'',
-		'ignore'=>'/^(?:'.implode('|',apply_filters('velocity_ignored_params',['utm_\w+','fbclid','gclid','gclsrc','gbraid','wbraid','dclid','msclkid','ttclid','twclid','li_fat_id','igshid','igsh','mc_[ce]id','_ga','_gl','_ke','_kx','_hsenc','_hsmi','hsa_\w+','srsltid','yclid','ref_src','mtm_\w+','pk_\w+','epik'])).')$/i',
-		'cookies'=>'/^(?:'.implode('|',apply_filters('velocity_bypass_cookies',['wordpress_logged_in_.*','wp-postpass_.*','comment_author_.*','woocommerce_items_in_cart','edd_items_in_cart','wp_travel_engine_cart.*','surecart_.*'])).')$/i',
+		'ignore'=>'/^(?:'.implode('|',array_merge($names($o['params']),apply_filters('velocity_ignored_params',['utm_\w+','fbclid','gclid','gclsrc','gbraid','wbraid','dclid','msclkid','ttclid','twclid','li_fat_id','igshid','igsh','mc_[ce]id','_ga','_gl','_ke','_kx','_hsenc','_hsmi','hsa_\w+','srsltid','yclid','ref_src','mtm_\w+','pk_\w+','epik']))).')$/i',
+		'cookies'=>'/^(?:'.implode('|',array_merge($names($o['cookies']),apply_filters('velocity_bypass_cookies',['wordpress_logged_in_.*','wp-postpass_.*','comment_author_.*','woocommerce_items_in_cart','edd_items_in_cart','wp_travel_engine_cart.*','surecart_.*']))).')$/i',
 		'vary'=>array_values(apply_filters('velocity_vary_cookies',['wcml_client_currency','aelia_cs_selected_currency','wmc_current_currency','yay_currency_widget','woocs_current_currency']))];}
 
 /** Why the page that was just built must not be saved. Fills $keep with headers worth repeating. */
@@ -116,7 +120,7 @@ function velocity_purge($what=null,$deep=false){
 		$s=velocity_settings(true);
 		if(empty($s['on']['page_cache'])||empty($s['on']['warm']))return;
 		if(function_exists('fastcgi_finish_request'))fastcgi_finish_request();
-		foreach(array_slice(array_unique(array_merge([home_url('/')],array_keys($q))),0,4) as $u)wp_remote_get($u,['blocking'=>false,'timeout'=>1,'sslverify'=>false,'headers'=>['X-Velocity-Refresh'=>velocity_config()['key']]]);},100);}
+		foreach(array_unique(array_merge(array_slice(array_unique(array_merge([home_url('/')],array_keys($q))),0,4),array_map(function($p){return home_url('/'.ltrim((string)preg_replace('#^https?://[^/]+#i','',$p),'/'));},array_slice(velocity_lines(velocity_opt('warm')['pages']),0,10)))) as $u)wp_remote_get($u,['blocking'=>false,'timeout'=>1,'sslverify'=>false,'headers'=>['X-Velocity-Refresh'=>velocity_config()['key']]]);},100);}
 
 function velocity_purge_dates($p){
 	if($p->post_type==='post'&&preg_match('/^(\d{4})-(\d\d)-(\d\d)/',$p->post_date,$d))foreach([get_year_link($d[1]),get_month_link($d[1],$d[2]),get_day_link($d[1],$d[2],$d[3])] as $l)velocity_purge($l,true);}

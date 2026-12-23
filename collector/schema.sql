@@ -1,6 +1,7 @@
 -- Safe to run again at any time.
 -- todo: 0 nothing to do, 1 wants an issue, 2 its issue wants fresh numbers. busy: nobody else may take the row before this time.
--- issue: 0 none yet, -1 deleted on GitHub. next, sproven, ver: what the issue already shows.
+-- issue: 0 none yet, -1 deleted on GitHub. next, ver: what the issue already shows.
+-- proven is always 1 for new rows and sproven is no longer used. Both stay, so the live database needs no change.
 CREATE TABLE IF NOT EXISTS problems(
 	id TEXT PRIMARY KEY,type TEXT NOT NULL,msg TEXT NOT NULL,file TEXT NOT NULL,page TEXT NOT NULL,browser TEXT NOT NULL,feature TEXT NOT NULL,
 	proven INTEGER NOT NULL,fixed INTEGER NOT NULL,sites INTEGER NOT NULL DEFAULT 1,nets INTEGER NOT NULL DEFAULT 1,first INTEGER NOT NULL,last INTEGER NOT NULL,

@@ -37,10 +37,17 @@ function velocity_set_wp_cache($on){
 	file_put_contents($f,$c,LOCK_EX);
 	return false;}
 
-function velocity_rules(){
-	return ['<IfModule mod_expires.c>','ExpiresActive On','ExpiresByType text/css "access plus 1 year"','ExpiresByType text/javascript "access plus 1 year"','ExpiresByType application/javascript "access plus 1 year"','ExpiresByType image/jpeg "access plus 1 year"','ExpiresByType image/png "access plus 1 year"','ExpiresByType image/gif "access plus 1 year"','ExpiresByType image/webp "access plus 1 year"','ExpiresByType image/avif "access plus 1 year"','ExpiresByType image/svg+xml "access plus 1 year"','ExpiresByType image/x-icon "access plus 1 year"','ExpiresByType font/woff2 "access plus 1 year"','ExpiresByType font/woff "access plus 1 year"','ExpiresByType video/mp4 "access plus 1 year"','</IfModule>','<IfModule mod_deflate.c>','AddOutputFilterByType DEFLATE text/html text/css text/plain text/xml text/javascript application/javascript application/json application/xml application/rss+xml image/svg+xml','SetEnvIfNoCase Request_URI \.(?:gz|woff2?|jpe?g|png|gif|webp|avif|mp4)$ no-gzip','</IfModule>','<IfModule mod_mime.c>','AddType font/woff2 .woff2','AddType image/webp .webp','AddType image/avif .avif','</IfModule>'];}
+/** Rules for Apache and LiteSpeed. */
+function velocity_rules($days,$zip){
+	$r=['<IfModule mod_expires.c>','ExpiresActive On'];
+	foreach(['text/css','text/javascript','application/javascript','image/jpeg','image/png','image/gif','image/webp','image/avif','image/svg+xml','image/x-icon','font/woff2','font/woff','video/mp4'] as $t)$r[]='ExpiresByType '.$t.' "access plus '.$days.' days"';
+	$r[]='</IfModule>';
+	if($zip)array_push($r,'<IfModule mod_deflate.c>','AddOutputFilterByType DEFLATE text/html text/css text/plain text/xml text/javascript application/javascript application/json application/xml application/rss+xml image/svg+xml','SetEnvIfNoCase Request_URI \.(?:gz|woff2?|jpe?g|png|gif|webp|avif|mp4)$ no-gzip','</IfModule>');
+	return array_merge($r,['<IfModule mod_mime.c>','AddType font/woff2 .woff2','AddType image/webp .webp','AddType image/avif .avif','</IfModule>']);}
 
-function velocity_nginx(){return "location ~* \\.(?:css|js|jpe?g|png|gif|webp|avif|svg|ico|woff2?|mp4)$ {\n  expires 1y;\n  add_header Cache-Control \"public\";\n}\ngzip on;\ngzip_vary on;\ngzip_types text/css text/plain application/javascript application/json image/svg+xml;";}
+function velocity_nginx(){
+	$o=velocity_opt('browser_cache');
+	return "location ~* \\.(?:css|js|jpe?g|png|gif|webp|avif|svg|ico|woff2?|mp4)$ {\n  expires {$o['days']}d;\n  add_header Cache-Control \"public\";\n}".($o['zip']?"\ngzip on;\ngzip_vary on;\ngzip_types text/css text/plain application/javascript application/json image/svg+xml;":'');}
 
 /** Reasons why a feature cannot be used here. */
 function velocity_blocked(){
@@ -68,9 +75,11 @@ function velocity_apply($s){
 	require_once ABSPATH.'wp-admin/includes/misc.php';
 	require_once ABSPATH.'wp-admin/includes/file.php';
 	$h=get_home_path().'.htaccess';
-	$want=!empty($on['browser_cache']);
+	$o=velocity_opt('browser_cache');
+	$want=empty($on['browser_cache'])?[]:velocity_rules((int)$o['days'],$o['zip']);
+	if(!empty($s['rewrite'])){require_once VELOCITY_DIR.'inc/media.php';$want=array_merge(velocity_webp_rules(),$want);}
 	$has=is_file($h)&&strpos((string)file_get_contents($h),'# BEGIN Velocity')!==false;
-	if($want&&!insert_with_markers($h,'Velocity',velocity_rules()))$err['browser_cache']=__('Velocity could not write to the .htaccess file.','velocity');
+	if($want&&!insert_with_markers($h,'Velocity',$want))$err[empty($on['browser_cache'])?'webp':'browser_cache']=__('Velocity could not write to the .htaccess file.','velocity');
 	if(!$want&&$has){
 		$x=(string)file_get_contents($h);
 		$n=preg_replace('/\s*# BEGIN Velocity\b.*?# END Velocity\s*/s',"\n",$x,1);

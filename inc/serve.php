@@ -40,6 +40,7 @@ function velocity_key($c){
 	$https=(!empty($_SERVER['HTTPS'])&&strtolower($_SERVER['HTTPS'])!=='off')||($_SERVER['SERVER_PORT']??'')==='443'||strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https';
 	$ua=$_SERVER['HTTP_USER_AGENT']??'';
 	$m=$c['mobile']&&(($_SERVER['HTTP_SEC_CH_UA_MOBILE']??'')==='?1'||preg_match('/Mobile|Android|Silk\/|Kindle|BlackBerry|Opera Mini|Opera Mobi/',$ua));
+	if($m&&!($c['tablets']??true)&&preg_match('/iPad|Tablet|Silk\/|Kindle|Android(?!.*Mobile)/',$ua))$m=false;
 	return [$c['dir'].'/pages/'.str_replace(':','_',$host).rtrim($p,'/').'/index'.($https?'-s':'').($m?'-m':'').$vary.'.html',''];}
 
 /** Asks the server to rebuild a page without making a visitor wait. */
@@ -63,6 +64,7 @@ function velocity_serve($c){
 	$age=time()-$t;
 	$stale=$age>$c['ttl'];
 	if($stale){
+		if(!($c['stale']??true))return;
 		// Past the grace period the visitor gets a freshly built page.
 		if($age>$c['ttl']+7200)return;
 		$lock=$f.'.lock';

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Velocity
  * Description: Lightweight, free performance plugin. Page caching, CSS and JavaScript optimization, smart image loading and a site analyzer that tells you what each option is worth before you turn it on.
- * Version: 0.1.0
+ * Version: 0.2.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Velocity Team
@@ -12,7 +12,7 @@
  * Text Domain: velocity
  */
 defined('ABSPATH')||exit;
-define('VELOCITY_VER','0.1.0');
+define('VELOCITY_VER','0.2.0');
 define('VELOCITY_REPO','narendersinghh/velocity');
 // Not "velocity", which can belong to another plugin on WordPress.org.
 define('VELOCITY_SLUG','velocity-digitalnil');
@@ -23,11 +23,43 @@ define('VELOCITY_CACHE',WP_CONTENT_DIR.'/cache/velocity');
 if(!function_exists('velocity_key'))require VELOCITY_DIR.'inc/serve.php';
 require VELOCITY_DIR.'inc/cache.php';
 
+/** Default value of every option. Only values that differ from these are saved. */
+const VELOCITY_OPT=[
+	'page_cache'=>['life'=>10,'stale'=>1,'skip'=>'','params'=>'','cookies'=>''],
+	'warm'=>['pages'=>''],
+	'browser_cache'=>['days'=>365,'zip'=>1],
+	'mobile_cache'=>['tablets'=>1],
+	'minify_css'=>['inline'=>1,'skip'=>''],
+	'unused_css'=>['full'=>'touch','keep'=>'','skip'=>''],
+	'google_fonts'=>['display'=>'auto'],
+	'minify_js'=>['skip'=>''],
+	'defer_js'=>['jquery'=>0,'skip'=>''],
+	'delay_js'=>['wait'=>8,'add'=>'','skip'=>''],
+	'jquery_migrate'=>['pages'=>''],
+	'lazy'=>['first'=>3,'iframes'=>1,'skip'=>''],
+	'lcp'=>['min'=>300,'pick'=>'','skip'=>''],
+	'dimensions'=>['skip'=>''],
+	'youtube'=>['sharp'=>1,'nocookie'=>0,'skip'=>''],
+	'webp'=>['quality'=>82,'max_w'=>2560,'max_h'=>2560,'png'=>1,'urls'=>'keep'],
+	'watch'=>['visits'=>100,'ignore'=>''],
+	'instant'=>['how'=>'prefetch','when'=>'moderate','skip'=>''],
+	'heartbeat'=>['edit'=>60,'admin'=>'slow','front'=>'slow']];
+
 /** All settings live in one autoloaded option, so the plugin adds no database query to a page view. */
 function velocity_settings($reload=false){
 	static $s=null;
-	if($s===null||$reload)$s=array_merge(['on'=>[],'preset'=>'','ttl'=>10,'skip_urls'=>'','skip_files'=>'','secret'=>'','autofix'=>1,'share'=>'','ver'=>''],(array)get_option('velocity',[]));
+	if($s!==null&&!$reload)return $s;
+	$s=array_merge(['on'=>[],'mode'=>'','custom'=>[],'opt'=>[],'skip_files'=>'','secret'=>'','autofix'=>1,'share'=>'','rewrite'=>0,'media'=>0,'ver'=>''],(array)get_option('velocity',[]));
+	// Saved by version 0.1.
+	if(isset($s['ttl'])){
+		if((int)$s['ttl']!==10)$s['opt']['page_cache']['life']=(int)$s['ttl'];
+		if(!empty($s['skip_urls']))$s['opt']['page_cache']['skip']=$s['skip_urls'];
+		$s['mode']=$s['preset']??'';
+		unset($s['ttl'],$s['skip_urls'],$s['preset']);}
 	return $s;}
+
+/** Options of one feature. */
+function velocity_opt($f){return array_merge(VELOCITY_OPT[$f]??[],(array)(velocity_settings()['opt'][$f]??[]));}
 
 /** Signed, short-lived token that lets the analyzer load pages as a logged-out visitor. */
 function velocity_token($check=null){
@@ -51,8 +83,13 @@ function velocity_active(){
 
 function velocity_on($f){return !empty(velocity_active()[$f]);}
 
-/** Lines of a textarea setting. */
-function velocity_lines($key){return array_filter(array_map('trim',explode("\n",(string)velocity_settings()[$key])),'strlen');}
+/** Lines of a text option. */
+function velocity_lines($v){return $v===''?[]:array_values(array_filter(array_map('trim',explode("\n",(string)$v)),'strlen'));}
+
+/** Does this address match one of the lines? A star stands for anything. */
+function velocity_match($path,$lines){
+	foreach($lines as $l)if(preg_match('#^'.str_replace('\*','.*',preg_quote(rtrim('/'.ltrim((string)preg_replace('#^https?://[^/]+#i','',$l),'/'),'/'),'#')).'/?$#i',$path))return true;
+	return false;}
 
 /** One output buffer for the whole request. Everything else happens in a single pass when the page is complete. */
 function velocity_buffer($html,$phase){
@@ -73,7 +110,7 @@ function velocity_buffer($html,$phase){
 			if($scan&&!empty($_GET['velocity_stats'])){if(!headers_sent())header('Content-Type: application/json');return wp_json_encode($o->stats($html));}
 			$out=$o->run($html);
 			if($scan)$js=file_get_contents(VELOCITY_DIR.'assets/probe.min.js');
-			elseif(velocity_on('watch'))$js='window.velocitySeen='.wp_json_encode(rest_url('velocity/v1/seen')).';'.file_get_contents(VELOCITY_DIR.'assets/watch.min.js');
+			elseif(velocity_on('watch')&&($n=velocity_opt('watch')['visits'])>0)$js=($n<100?'if(Math.random()<'.$n/100 .'){':'').'window.velocitySeen='.wp_json_encode(rest_url('velocity/v1/seen')).';'.file_get_contents(VELOCITY_DIR.'assets/watch.min.js').($n<100?'}':'');
 			// First in the page, so it also sees errors from the very first script.
 			if(!empty($js))$out=preg_replace_callback('/<head\b[^>]*>/i',function($m)use($js){return $m[0].'<script>'.$js.'</script>';},$out,1)??$out;}
 		catch(\Throwable $e){
@@ -109,15 +146,33 @@ function velocity_boot(){
 		remove_action('wp_print_styles','print_emoji_styles');
 		remove_action('wp_enqueue_scripts','wp_enqueue_emoji_styles');
 		add_filter('emoji_svg_url','__return_false');});
-	if(!empty($on['jquery_migrate']))add_action('wp_default_scripts',function($s){if(!is_admin()&&isset($s->registered['jquery']))$s->registered['jquery']->deps=array_diff($s->registered['jquery']->deps,['jquery-migrate']);});
-	if(!empty($on['heartbeat']))add_filter('heartbeat_settings',function($s){$s['interval']=120;$s['minimalInterval']=60;return $s;});
-	if(!empty($on['webp']))add_filter('image_editor_output_format',function($f){return array_merge((array)$f,['image/jpeg'=>'image/webp']);});
+	if(!empty($on['jquery_migrate'])&&!velocity_match((string)strtok($_SERVER['REQUEST_URI']??'/','?'),velocity_lines(velocity_opt('jquery_migrate')['pages'])))add_action('wp_default_scripts',function($s){if(!is_admin()&&isset($s->registered['jquery']))$s->registered['jquery']->deps=array_diff($s->registered['jquery']->deps,['jquery-migrate']);});
+	if(!empty($on['heartbeat'])){
+		$o=velocity_opt('heartbeat');
+		add_filter('heartbeat_settings',function($s)use($o){$s['minimalInterval']=$o['edit'];$s['interval']=max(120,$o['edit']);return $s;});
+		if($o['front']==='off')add_action('wp_enqueue_scripts',function(){wp_deregister_script('heartbeat');},99);
+		// The editors always keep it, for autosave and edit locks.
+		if($o['admin']==='off')add_action('admin_enqueue_scripts',function($p){if(!in_array($p,['post.php','post-new.php','site-editor.php'],true))wp_deregister_script('heartbeat');},99);}
+	if(!empty($on['webp'])){
+		$o=velocity_opt('webp');
+		add_filter('image_editor_output_format',function($f)use($o){return array_merge((array)$f,['image/jpeg'=>'image/webp'],$o['png']?['image/png'=>'image/webp']:[]);});
+		add_filter('wp_editor_set_quality',function($q,$type)use($o){return $type==='image/webp'?$o['quality']:$q;},10,2);
+		// WordPress shrinks an upload until its longest side has this length.
+		add_filter('big_image_size_threshold',function($t,$size)use($o){
+			$w=(int)($size[0]??0);$h=(int)($size[1]??0);
+			if(!$w||!$h)return $t;
+			$r=min($o['max_w']?$o['max_w']/$w:1,$o['max_h']?$o['max_h']/$h:1);
+			return $r<1?max(1,(int)round(max($w,$h)*$r)):false;},10,2);}
+	if(!empty(velocity_settings()['media'])){
+		add_action('delete_attachment',function($id){require_once VELOCITY_DIR.'inc/media.php';velocity_media_deleted($id);});
+		add_filter('wp_generate_attachment_metadata',function($m,$id){require_once VELOCITY_DIR.'inc/media.php';velocity_media_stale($id,$m);return $m;},10,2);}
 	if(!empty($on['instant'])){
-		$skip=['/*\?*add-to-cart=*','/*\?*velocity_*','/cart/*','/checkout/*','/my-account/*','/*logout*'];
+		$o=velocity_opt('instant');
+		$skip=array_merge(['/*\?*add-to-cart=*','/*\?*velocity_*','/cart/*','/checkout/*','/my-account/*','/*logout*'],velocity_lines($o['skip']));
 		if(function_exists('wp_get_speculation_rules_configuration')){
-			add_filter('wp_speculation_rules_configuration',function($c){return is_array($c)?['mode'=>'prefetch','eagerness'=>'moderate']:$c;});
+			add_filter('wp_speculation_rules_configuration',function($c)use($o){return is_array($c)?['mode'=>$o['how'],'eagerness'=>$o['when']]:$c;});
 			add_filter('wp_speculation_rules_href_exclude_paths',function($p)use($skip){return array_merge((array)$p,$skip);});}
-		else add_action('wp_footer',function()use($skip){if(!is_user_logged_in())echo '<script type="speculationrules">'.wp_json_encode(['prefetch'=>[['source'=>'document','where'=>['and'=>[['href_matches'=>'/*'],['not'=>['href_matches'=>array_merge($skip,['/wp-*','/*\?(.+)'])]],['not'=>['selector_matches'=>'a[rel~="nofollow"],a[download]']]]],'eagerness'=>'moderate']]]).'</script>';});}
+		else add_action('wp_footer',function()use($skip,$o){if(!is_user_logged_in())echo '<script type="speculationrules">'.wp_json_encode([$o['how']=>[['source'=>'document','where'=>['and'=>[['href_matches'=>'/*'],['not'=>['href_matches'=>array_merge($skip,['/wp-*','/*\?(.+)'])]],['not'=>['selector_matches'=>'a[rel~="nofollow"],a[download]']]]],'eagerness'=>$o['when']]]]).'</script>';});}
 	// WordPress calls these only during its own update check, so visitors and cron get no extra work.
 	add_filter('update_plugins_github.com',function($u,$data,$file){
 		if($file!==plugin_basename(VELOCITY_FILE))return $u;
@@ -128,7 +183,7 @@ function velocity_boot(){
 		require_once VELOCITY_DIR.'inc/update.php';
 		return velocity_details();},10,3);
 	if(velocity_settings()['ver']!==VELOCITY_VER)add_action('init',function(){require_once VELOCITY_DIR.'inc/update.php';velocity_updated();},99);
-	add_action('rest_api_init',function(){require_once VELOCITY_DIR.'inc/admin.php';velocity_rest();});
+	add_action('rest_api_init',function(){require_once VELOCITY_DIR.'inc/rest.php';velocity_rest();});
 	if(is_admin())require_once VELOCITY_DIR.'inc/admin.php';
 	add_action('admin_bar_menu',function($bar){
 		if(!current_user_can('manage_options'))return;
@@ -144,6 +199,6 @@ register_activation_hook(__FILE__,function(){
 	velocity_apply($s);});
 register_deactivation_hook(__FILE__,function(){
 	require_once VELOCITY_DIR.'inc/setup.php';
-	velocity_apply(['on'=>[]]+velocity_settings(true));
+	velocity_apply(['on'=>[],'rewrite'=>0]+velocity_settings(true));
 	velocity_rmdir(VELOCITY_CACHE);});
 velocity_boot();
