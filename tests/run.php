@@ -1,5 +1,5 @@
 <?php
-/** Quick checks for the minifier and the CSS filter. Run: php tests/run.php */
+/** Quick checks for the minifier, the CSS filter and the page cache rules. Run: php tests/run.php */
 if(PHP_SAPI!=='cli')exit;
 define('VELOCITY_CLI',1);
 require __DIR__.'/../inc/minify.php';
@@ -19,5 +19,13 @@ list($w,$p)=velocity_js_words('el.classList.add("is-"+"open")');
 $tree=velocity_css_parse('.card{color:red}.gone{color:blue}.card.is-open{color:green}@media (max-width:9px){.gone{top:0}#x{top:1px}}');
 $css=Velocity_Css::write((new Velocity_Css(velocity_page_tokens($html),$w,$p))->filter($tree),$html);
 $is('unused css: only what the page or its scripts use',$css,'.card{color:red}.card.is-open{color:green}@media (max-width:9px){#x{top:1px}}');
+define('ABSPATH',__DIR__.'/');
+require __DIR__.'/../inc/serve.php';
+$ask=function($uri,$server=[],$cookies=[]){
+	$_SERVER=$server+['REQUEST_METHOD'=>'GET','HTTP_HOST'=>'x.test','REQUEST_URI'=>$uri];$_COOKIE=$cookies;
+	list($f,$why)=velocity_key(['dir'=>'','host'=>'x.test','base'=>'/','slash'=>true,'skip'=>'','mobile'=>false,'ignore'=>'/^utm_\w+$/','cookies'=>'/^wordpress_logged_in_.*$/','vary'=>['money']]);
+	return $f??$why;};
+$is('cache: a visitor',$ask('/a/?utm_source=x'),'/pages/x.test/a/index.html');
+foreach(['logged in'=>['cookie','/a/',[],['wordpress_logged_in_1'=>'u']],'password in the request'=>['auth','/a/',['HTTP_AUTHORIZATION'=>'Bearer x']],'password from the server'=>['auth','/a/',['PHP_AUTH_USER'=>'u']],'form'=>['method','/a/',['REQUEST_METHOD'=>'POST']],'other host'=>['host','/a/',['HTTP_HOST'=>'evil.test']],'query'=>['query','/a/?b=1'],'folder above'=>['path','/../a/'],'hidden slash'=>['path','/a%2f..%2fb/'],'odd cookie value'=>['cookie','/a/',[],['money'=>'../x']]] as $n=>$x)$is('cache: not for '.$n,$ask($x[1],$x[2]??[],$x[3]??[]),$x[0]);
 echo $bad?"$bad failed\n":"all passed\n";
 exit($bad?1:0);

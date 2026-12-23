@@ -43,10 +43,10 @@ class Velocity_Optimizer{
 
 	private function cached($path,$ext,$salt,$make){
 		$f=$this->dir.'/'.md5($path.'|'.filemtime($path).'|'.filesize($path).'|'.VELOCITY_VER.'|'.$salt).'.'.$ext;
-		if(is_file($f))return $f;
-		$d=$make((string)file_get_contents($path));
-		if($d===null||!wp_mkdir_p($this->dir))return null;
-		return velocity_write($f,$d)?$f:null;}
+		// An empty file means it did not work, so the same file is not tried again for every page.
+		if(is_file($f))return filesize($f)?$f:null;
+		$d=(string)$make((string)file_get_contents($path));
+		return wp_mkdir_p($this->dir)&&velocity_write($f,$d)&&$d!==''?$f:null;}
 
 	public function run($html){
 		if($this->on('youtube'))$html=$this->videos($html);

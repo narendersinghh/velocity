@@ -18,6 +18,8 @@ function velocity_path($p){
 /** Returns [file, reason]. File is null when this request must not use the cache. */
 function velocity_key($c){
 	if(!in_array($_SERVER['REQUEST_METHOD']??'',['GET','HEAD'],true))return [null,'method'];
+	// A page built for somebody with a password in the request may show more than others are allowed to see.
+	if(!empty($_SERVER['HTTP_AUTHORIZATION'])||!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])||isset($_SERVER['PHP_AUTH_USER']))return [null,'auth'];
 	$host=strtolower($_SERVER['HTTP_HOST']??'');
 	if($host!==$c['host'])return [null,'host'];
 	$u=explode('?',$_SERVER['REQUEST_URI']??'/',2);
@@ -53,6 +55,7 @@ function velocity_ping($c,$uri){
 
 function velocity_serve($c){
 	list($f)=velocity_key($c);
+	$GLOBALS['velocity_file']=$f;
 	if($f===null)return;
 	if(isset($_SERVER['HTTP_X_VELOCITY_REFRESH'])&&hash_equals($c['key'],$_SERVER['HTTP_X_VELOCITY_REFRESH'])){ignore_user_abort(true);return;}
 	$t=@filemtime($f);
