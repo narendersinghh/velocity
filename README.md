@@ -33,6 +33,7 @@ After you turn a feature or mode on, Velocity opens up to three pages with and w
 
 - A difference must show up twice. Then the check finds the feature behind it, and usually the one script or style.
 - Each problem comes with pictures from both versions, the exact place on the page, what visitors notice and what to do.
+- **Download issue list** saves everything a developer can fix as a text file: where it is, the cause, the repair and how to test it. This includes problems the site has without Velocity. The file starts with safety rules, so it can also be given to an AI agent. It is made in your browser and sent nowhere.
 - With **Fix problems automatically** on, Velocity leaves only that script or style alone and tests again. If that is not enough, the feature is turned off.
 - It also checks the setup: whether the cache answers, compression, browser caching, PHP version, OPcache, size of the settings and other cache plugins.
 

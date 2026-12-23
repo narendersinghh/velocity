@@ -29,7 +29,10 @@ When WordPress checks for plugin updates, Velocity asks github.com for its lates
 == Changelog ==
 
 = 0.2.1 =
-* More space between the items of the dashboard menu. On low screens the menu scrolls on its own, so every item can be reached.
+* New: download all issues a developer can fix as a text file. For each issue it says where it is, what causes it, how to fix it and how to test the fix. It can be given to a developer or to an AI agent and starts with safety rules, so a repair does not break something else.
+* The health check now also shows the file, line and element of problems the site has without Velocity, such as script errors, missing images and pages that are too wide for a phone.
+* Fixed: links to a place on the same page were reported as "leads to a different address". Because of this, a health check could turn off features that worked well.
+* More space and even distances on every screen of the dashboard. On low screens the menu scrolls on its own, so every item can be reached.
 
 = 0.2.0 =
 * New dashboard: centered, with categories, a search for features and one clear action on every screen.

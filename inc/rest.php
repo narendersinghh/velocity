@@ -6,7 +6,7 @@ require_once VELOCITY_DIR.'inc/problems.php';
 function velocity_rest(){
 	$can=function(){return current_user_can('manage_options');};
 	register_rest_route('velocity/v1','/seen',['methods'=>'POST','callback'=>'velocity_rest_seen','permission_callback'=>'__return_true']);
-	foreach(['health','shot','clear','save','scan','report','purge','media'] as $r)register_rest_route('velocity/v1','/'.$r,['methods'=>'POST','permission_callback'=>$can,'callback'=>function($q)use($r){
+	foreach(['health','shot','clear','save','scan','report','purge','media','site'] as $r)register_rest_route('velocity/v1','/'.$r,['methods'=>'POST','permission_callback'=>$can,'callback'=>function($q)use($r){
 		require_once VELOCITY_DIR.'inc/features.php';
 		require_once VELOCITY_DIR.'inc/setup.php';
 		return ('velocity_rest_'.$r)($q);}]);}
@@ -77,16 +77,19 @@ function velocity_rest_health($q){
 	$rows=function($a,$n,$w,$len){$r=[];foreach(array_slice((array)$a,0,$n) as $x)if(is_array($x))$r[]=array_map(function($v)use($len){return velocity_text($v,$len);},array_slice(array_values($x),0,$w));return $r;};
 	$h=['v'=>2,'time'=>time(),'on'=>[],'issues'=>[],'rows'=>$rows($q['rows'],16,9,120),'setup'=>[],'own'=>[],'note'=>velocity_text($q['note'])];
 	foreach((array)$q['on'] as $k)if(isset($known[$k]))$h['on'][]=$k;
-	foreach(array_slice((array)$q['own'],0,10) as $x)$h['own'][]=velocity_text($x);
 	foreach(array_slice((array)$q['setup'],0,20) as $x)if(is_array($x))$h['setup'][]=[in_array($x[0]??'',['ok','care','problem'],true)?$x[0]:'care',velocity_text($x[1]??'',120),velocity_text($x[2]??'',500)];
+	$parts=function($x)use($rows){
+		$i=['facts'=>$rows($x['facts']??[],12,2,400),'code'=>velocity_raw($x['code']??'',1600),'stack'=>velocity_raw($x['stack']??'',1200),'items'=>[]];
+		foreach(array_slice((array)($x['items']??[]),0,6) as $e)if(is_array($e))$i['items'][]=['name'=>velocity_text($e['name']??'',80),'sel'=>velocity_text($e['sel']??'',200),'note'=>velocity_text($e['note']??'',300),'html'=>velocity_raw($e['html']??'',400)];
+		return $i;};
+	foreach(array_slice((array)$q['own'],0,10) as $x)if(is_array($x))$h['own'][]=['kind'=>in_array($x['kind']??'',['js','file','images','wide'],true)?$x['kind']:'js','text'=>velocity_text($x['text']??''),'msg'=>velocity_text($x['msg']??''),'where'=>velocity_text($x['where']??''),'path'=>velocity_text($x['path']??'')]+$parts($x);
 	$log=[];$keep=[];
 	foreach(array_slice((array)$q['issues'],0,12) as $x){
 		if(!is_array($x))continue;
 		$f=isset($known[$x['feature']??''])?$x['feature']:'';
 		$t=in_array($x['kind']??'',['js','layout','shift','links','controls','freeze','load','gone','wide','images','fonts'],true)?$x['kind']:'layout';
-		$i=['kind'=>$t,'feature'=>$f,'fixed'=>min(2,max(0,(int)($x['fixed']??0))),'level'=>($x['level']??'')==='problem'?'problem':'care','where'=>velocity_text($x['where']??''),'path'=>velocity_text($x['path']??''),'text'=>velocity_text($x['text']??''),'msg'=>velocity_text($x['msg']??''),'before'=>velocity_text($x['before']??'',80),'after'=>velocity_text($x['after']??'',80),'fix'=>null,'facts'=>$rows($x['facts']??[],12,2,400),'code'=>velocity_raw($x['code']??'',1600),'stack'=>velocity_raw($x['stack']??'',1200),'items'=>[],'shots'=>[]];
+		$i=['kind'=>$t,'feature'=>$f,'fixed'=>min(2,max(0,(int)($x['fixed']??0))),'level'=>($x['level']??'')==='problem'?'problem':'care','where'=>velocity_text($x['where']??''),'path'=>velocity_text($x['path']??''),'text'=>velocity_text($x['text']??''),'msg'=>velocity_text($x['msg']??''),'before'=>velocity_text($x['before']??'',80),'after'=>velocity_text($x['after']??'',80),'fix'=>null,'shots'=>[]]+$parts($x);
 		if(is_array($x['fix']??null)&&isset(VELOCITY_OPT[$f][$x['fix'][0]??'']))$i['fix']=[$x['fix'][0],velocity_raw($x['fix'][1]??'',500)];
-		foreach(array_slice((array)($x['items']??[]),0,6) as $e)if(is_array($e))$i['items'][]=['name'=>velocity_text($e['name']??'',80),'sel'=>velocity_text($e['sel']??'',200),'note'=>velocity_text($e['note']??'',300),'html'=>velocity_raw($e['html']??'',400)];
 		foreach(array_slice((array)($x['shots']??[]),0,2) as $p)if(is_string($p)&&preg_match('/^[a-f0-9]{32}\.(?:webp|jpg)$/D',$p)){$i['shots'][]=$p;$keep[$p]=1;}
 		$h['issues'][]=$i;
 		// The list of problems and the reports know fewer kinds.
@@ -110,6 +113,16 @@ function velocity_rest_shot($q){
 	return ['name'=>$n];}
 
 function velocity_rest_clear(){delete_option('velocity_log');delete_option('velocity_health');velocity_rmdir(VELOCITY_CACHE.'/shots');return ['problems'=>[]];}
+
+/** What a developer needs to know about this site. Read only when the issue list is downloaded. */
+function velocity_rest_site(){
+	require_once ABSPATH.'wp-admin/includes/plugin.php';
+	$new=function($t,$k){$u=get_site_transient('update_'.$t);$x=(array)($u->response[$k]??[]);return isset($x['new_version'])?', update to '.$x['new_version'].' available':'';};
+	$one=function($t){return $t->get('Name').' '.$t->get('Version').' (themes/'.$t->get_stylesheet().')';};
+	$th=wp_get_theme();$up=$th->parent();$p=[];
+	foreach(get_plugins() as $f=>$x)if(is_plugin_active($f))$p[]=$x['Name'].' '.$x['Version'].' ('.(dirname($f)==='.'?$f:dirname($f)).')'.$new('plugins',$f);
+	foreach(get_mu_plugins() as $f=>$x)$p[]=($x['Name']?:$f).' (mu-plugins/'.$f.', always active)';
+	return ['url'=>home_url('/'),'info'=>[['WordPress',get_bloginfo('version')],['PHP',PHP_VERSION],['Server',strtok(sanitize_text_field($_SERVER['SERVER_SOFTWARE']??''),' ')],['Theme',$one($th).$new('themes',$th->get_stylesheet())],['Parent theme',$up?$one($up).$new('themes',$up->get_stylesheet()):'none, '.$th->get('Name').' is not a child theme']],'plugins'=>$p];}
 
 function velocity_rest_purge(){velocity_purge();return ['ok'=>true];}
 
