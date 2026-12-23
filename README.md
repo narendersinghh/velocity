@@ -1,6 +1,6 @@
 # Velocity
 
-A light, free performance plugin for WordPress. Every feature is included. There are no plans to buy, licence keys, accounts or outside services.
+A light, free performance plugin for WordPress. Every feature is included. There is nothing to buy, no licence key and no account, and no outside service is needed.
 
 ## What it does
 
